@@ -73,7 +73,7 @@ def fmt_desc(desc, piso=""):
     return p or d or "—"
 
 
-_PUBLIC_ENDPOINTS = {"static", "login", "login_google", "auth_callback", "logout", "verificar_recibo", "recibo_publico", "recibo_publico_pdf", "verificar_libre_deuda"}
+_PUBLIC_ENDPOINTS = {"static", "login", "login_google", "auth_callback", "logout", "verificar_recibo", "recibo_publico", "recibo_publico_pdf", "verificar_libre_deuda", "ping"}
 
 
 def _token_recibo_publico(clave: str, cid: str, periodo: str, unidad: str) -> str:
@@ -425,6 +425,20 @@ def eliminar_consorcio(cid):
         flash("Los datos se borraron, pero no se pudieron borrar todos sus archivos adjuntos. "
               "Avisá al administrador del sistema.", "warning")
     return redirect(url_for("consorcios"))
+
+
+# ---------------------------------------------------------------------------
+# PING (mantiene activos Render y Supabase)
+# ---------------------------------------------------------------------------
+
+@app.route("/ping")
+def ping():
+    try:
+        db._fetchone("SELECT 1 AS ok")
+        return {"status": "ok"}, 200
+    except Exception as exc:
+        app.logger.warning(f"[ping] DB no disponible: {exc}")
+        return {"status": "error", "detail": str(exc)}, 503
 
 
 # ---------------------------------------------------------------------------
