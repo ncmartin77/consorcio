@@ -446,17 +446,28 @@ def login_google():
 
 @app.route("/auth/callback")
 def auth_callback():
-    token = google.authorize_access_token()
+    try:
+        token = google.authorize_access_token()
+    except Exception as exc:
+        app.logger.error(f"OAuth callback error: {exc}")
+        flash("Error al autenticar con Google. Intentá de nuevo.", "danger")
+        return redirect(url_for("login"))
     info = token.get("userinfo")
     if not info:
         flash("No se pudo obtener información de Google.", "danger")
         return redirect(url_for("login"))
-    u = db.get_or_create_usuario(
-        google_id=info["sub"],
-        email=info["email"],
-        nombre=info.get("name", info["email"]),
-        foto_url=info.get("picture", ""),
-    )
+    try:
+        u = db.get_or_create_usuario(
+            google_id=info["sub"],
+            email=info["email"],
+            nombre=info.get("name", info["email"]),
+            foto_url=info.get("picture", ""),
+        )
+    except Exception as exc:
+        app.logger.error(f"DB error en auth_callback ({info.get('email')}): {exc}")
+        flash("No se pudo conectar a la base de datos. El sistema puede estar iniciándose — "
+              "esperá unos segundos e intentá de nuevo.", "danger")
+        return redirect(url_for("login"))
     if not u["activo"]:
         flash(f"Tu cuenta ({u['email']}) está pendiente de aprobación o desactivada. "
               "Pedile al administrador que la habilite.", "warning")
