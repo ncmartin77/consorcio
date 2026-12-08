@@ -2193,8 +2193,10 @@ def add_presupuesto_obra(obra_id):
         return redirect(url_for("detalle_obra", obra_id=obra_id))
     imp = _importe(request.form.get("importe", ""), minimo=0.0, cero=True)
     db.set_contexto_auditoria(session.get("usuario_email", ""), "Agregar cotización/contratista de obra")
+    tarea_id = request.form.get("tarea_id", "").strip() or None
     db.save_presupuesto_obra({
         "obra_id": obra_id,
+        "tarea_id": tarea_id,
         "proveedor_id": prov_id,
         "proveedor_nombre": prov_nombre,
         "tipo_costo": request.form.get("tipo_costo", "").strip() or None,

@@ -3249,6 +3249,15 @@ def ensure_obras():
         "ALTER TABLE presupuestos_obra ADD COLUMN IF NOT EXISTS proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL")
     _ensure_columna("presupuestos_obra.tipo_costo",
         "ALTER TABLE presupuestos_obra ADD COLUMN IF NOT EXISTS tipo_costo VARCHAR(20)")
+    # v11.20: cotizaciones por tarea, adjudicación por tarea
+    _ensure_columna("presupuestos_obra.tarea_id",
+        "ALTER TABLE presupuestos_obra ADD COLUMN IF NOT EXISTS tarea_id INTEGER REFERENCES tareas_obra(id) ON DELETE SET NULL")
+    _ensure_columna("tareas_obra.proveedor_id",
+        "ALTER TABLE tareas_obra ADD COLUMN IF NOT EXISTS proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL")
+    _ensure_columna("tareas_obra.proveedor_nombre",
+        "ALTER TABLE tareas_obra ADD COLUMN IF NOT EXISTS proveedor_nombre TEXT")
+    _ensure_columna("tareas_obra.importe",
+        "ALTER TABLE tareas_obra ADD COLUMN IF NOT EXISTS importe NUMERIC(14,2)")
 
 
 # ── Obras CRUD ────────────────────────────────────────────────────────────────
@@ -3299,6 +3308,8 @@ def get_obra(obra_id: int) -> dict | None:
     obra["cuotas"] = get_cuotas_obra(obra_id)
     obra["presupuestos"] = get_presupuestos_obra(obra_id)
     obra["tareas"] = get_tareas_obra(obra_id)
+    for t in obra["tareas"]:
+        t["cotizaciones"] = get_presupuestos_obra(obra_id, tarea_id=t["id"])
     return obra
 
 
@@ -3365,14 +3376,23 @@ def delete_obra(obra_id: int):
 
 # ── Presupuestos de obra ──────────────────────────────────────────────────────
 
-def get_presupuestos_obra(obra_id: int) -> list:
-    rows = _fetchall(
-        """SELECT po.*, p.nombre AS prov_nombre_reg
-           FROM presupuestos_obra po
-           LEFT JOIN proveedores p ON po.proveedor_id = p.id AND p.consorcio_id = po.consorcio_id
-           WHERE po.obra_id=%s AND po.consorcio_id=%s ORDER BY po.id""",
-        (obra_id, _cid())
-    )
+def get_presupuestos_obra(obra_id: int, tarea_id=None) -> list:
+    """Sin tarea_id devuelve cotizaciones de nivel obra (tarea_id IS NULL).
+    Con tarea_id devuelve las de esa tarea específica."""
+    if tarea_id is not None:
+        rows = _fetchall(
+            """SELECT po.*, p.nombre AS prov_nombre_reg
+               FROM presupuestos_obra po
+               LEFT JOIN proveedores p ON po.proveedor_id = p.id AND p.consorcio_id = po.consorcio_id
+               WHERE po.obra_id=%s AND po.consorcio_id=%s AND po.tarea_id=%s ORDER BY po.id""",
+            (obra_id, _cid(), tarea_id))
+    else:
+        rows = _fetchall(
+            """SELECT po.*, p.nombre AS prov_nombre_reg
+               FROM presupuestos_obra po
+               LEFT JOIN proveedores p ON po.proveedor_id = p.id AND p.consorcio_id = po.consorcio_id
+               WHERE po.obra_id=%s AND po.consorcio_id=%s AND po.tarea_id IS NULL ORDER BY po.id""",
+            (obra_id, _cid()))
     return [{
         "id": r["id"],
         "proveedor_id": r.get("proveedor_id"),
@@ -3381,6 +3401,7 @@ def get_presupuestos_obra(obra_id: int) -> list:
         "notas": r["notas"] or "",
         "seleccionado": bool(r["seleccionado"]),
         "tipo_costo": r.get("tipo_costo") or "",
+        "tarea_id": r.get("tarea_id"),
     } for r in rows]
 
 
@@ -3393,6 +3414,8 @@ def save_presupuesto_obra(data: dict) -> int:
     if tipo_costo not in (None, "MANO_DE_OBRA", "MATERIALES", "AMBOS"):
         tipo_costo = None
     nombre = data.get("proveedor_nombre", "").strip() or ""
+    tarea_id = data.get("tarea_id")
+    tarea_id = int(tarea_id) if tarea_id else None
     pid = data.get("id")
     if pid:
         _exec("""UPDATE presupuestos_obra SET proveedor_id=%s, proveedor_nombre=%s,
@@ -3403,21 +3426,37 @@ def save_presupuesto_obra(data: dict) -> int:
         return int(pid)
     return _insert_returning("""
         INSERT INTO presupuestos_obra
-            (consorcio_id, obra_id, proveedor_id, proveedor_nombre, tipo_costo, importe, notas)
-        VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id
-    """, (_cid(), data.get("obra_id"), prov_id, nombre, tipo_costo,
+            (consorcio_id, obra_id, tarea_id, proveedor_id, proveedor_nombre, tipo_costo, importe, notas)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+    """, (_cid(), data.get("obra_id"), tarea_id, prov_id, nombre, tipo_costo,
           imp, data.get("notas", "").strip() or None))
 
 
 def adjudicar_presupuesto_obra(pres_id: int, obra_id: int) -> bool:
-    """Toggle seleccionado en este presupuesto. Devuelve el nuevo estado (True = adjudicado)."""
-    pres = _fetchone("SELECT seleccionado FROM presupuestos_obra WHERE id=%s AND consorcio_id=%s",
+    """Toggle seleccionado en este presupuesto. Devuelve el nuevo estado (True = adjudicado).
+    Si el presupuesto pertenece a una tarea, actualiza proveedor/importe de la tarea y recalcula obra.importe_total."""
+    pres = _fetchone("SELECT * FROM presupuestos_obra WHERE id=%s AND consorcio_id=%s",
                      (pres_id, _cid()))
     if not pres:
         return False
     nuevo = not bool(pres["seleccionado"])
     _exec("UPDATE presupuestos_obra SET seleccionado=%s WHERE id=%s AND consorcio_id=%s",
           (nuevo, pres_id, _cid()))
+    if pres.get("tarea_id"):
+        if nuevo:
+            _exec("""UPDATE tareas_obra SET proveedor_id=%s, proveedor_nombre=%s, importe=%s
+                     WHERE id=%s AND consorcio_id=%s""",
+                  (pres.get("proveedor_id"), pres.get("proveedor_nombre"), pres.get("importe"),
+                   pres["tarea_id"], _cid()))
+        else:
+            _exec("""UPDATE tareas_obra SET proveedor_id=NULL, proveedor_nombre=NULL, importe=NULL
+                     WHERE id=%s AND consorcio_id=%s""",
+                  (pres["tarea_id"], _cid()))
+        _exec("""UPDATE obras SET importe_total = (
+                     SELECT SUM(importe) FROM tareas_obra
+                     WHERE obra_id=%s AND consorcio_id=%s AND importe IS NOT NULL
+                 ) WHERE id=%s AND consorcio_id=%s""",
+              (obra_id, _cid(), obra_id, _cid()))
     if nuevo:
         _exec("""UPDATE obras SET estado='ADJUDICADA'
                  WHERE id=%s AND consorcio_id=%s AND estado='PRESUPUESTANDO'""",
@@ -3499,7 +3538,12 @@ def delete_cuota_obra(cuota_id: int):
 
 def get_tareas_obra(obra_id: int) -> list:
     rows = _fetchall(
-        "SELECT * FROM tareas_obra WHERE obra_id=%s AND consorcio_id=%s ORDER BY orden, id",
+        """SELECT t.*, pv.nombre AS prov_nombre_reg,
+           (SELECT COUNT(*) FROM presupuestos_obra po
+            WHERE po.tarea_id = t.id AND po.consorcio_id = t.consorcio_id) AS n_cotizaciones
+           FROM tareas_obra t
+           LEFT JOIN proveedores pv ON t.proveedor_id = pv.id AND pv.consorcio_id = t.consorcio_id
+           WHERE t.obra_id=%s AND t.consorcio_id=%s ORDER BY t.orden, t.id""",
         (obra_id, _cid())
     )
     return [{
@@ -3508,6 +3552,10 @@ def get_tareas_obra(obra_id: int) -> list:
         "descripcion": r["descripcion"] or "",
         "estado": r["estado"] or "PENDIENTE",
         "orden": r["orden"],
+        "proveedor_id": r.get("proveedor_id"),
+        "proveedor_nombre": r.get("prov_nombre_reg") or r.get("proveedor_nombre") or "",
+        "importe": float(r["importe"]) if r.get("importe") else None,
+        "n_cotizaciones": int(r.get("n_cotizaciones") or 0),
     } for r in rows]
 
 

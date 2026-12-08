@@ -95,8 +95,10 @@
           <thead class="table-light">
             <tr>
               <th>Descripción</th>
-              <th class="text-center" style="width:170px">Estado</th>
-              <th style="width:60px"></th>
+              <th>Proveedor adjudicado</th>
+              <th class="text-end">Importe</th>
+              <th class="text-center" style="width:160px">Estado</th>
+              <th style="width:110px"></th>
             </tr>
           </thead>
           <tbody>
@@ -104,6 +106,12 @@
             <tr class="{% if t.estado == 'FINALIZADA' %}table-success{% elif t.estado == 'EN_CURSO' %}table-warning{% endif %}">
               <td class="{% if t.estado == 'FINALIZADA' %}text-decoration-line-through text-muted{% endif %}">
                 {{ t.descripcion }}
+              </td>
+              <td class="text-muted">
+                {{ t.proveedor_nombre or '—' }}
+              </td>
+              <td class="text-end fw-semibold">
+                {% if t.importe %}$ {{ "%.2f"|format(t.importe)|replace(".",",") }}{% else %}—{% endif %}
               </td>
               <td class="text-center">
                 <form method="POST" action="{{ url_for('update_tarea_obra', obra_id=obra.id, tarea_id=t.id) }}" class="d-inline">
@@ -115,6 +123,14 @@
                 </form>
               </td>
               <td class="text-nowrap">
+                <button class="btn btn-sm btn-outline-primary"
+                        data-bs-toggle="modal" data-bs-target="#modalCotizTarea"
+                        data-tarea-id="{{ t.id }}"
+                        data-tarea-nombre="{{ t.descripcion | e }}"
+                        onclick="abrirCotizTarea(this)">
+                  <i class="bi bi-clipboard2-check"></i>
+                  {% if t.n_cotizaciones %}{{ t.n_cotizaciones }}{% endif %}
+                </button>
                 <form method="POST" action="{{ url_for('delete_tarea_obra', obra_id=obra.id, tarea_id=t.id) }}"
                       class="d-inline" onsubmit="return confirm('¿Eliminar esta tarea?')">
                   <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
@@ -492,6 +508,93 @@
   </div>
 </div>
 
+{# ── Modal Cotizaciones por Tarea ── #}
+<div class="modal fade" id="modalCotizTarea" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-clipboard2-check"></i> Cotizaciones: <span id="cotizTareaTitulo"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        {# Tabla de cotizaciones existentes (llenada por JS) #}
+        <table class="table table-hover small mb-3">
+          <thead class="table-light">
+            <tr>
+              <th>Proveedor</th>
+              <th>Tipo</th>
+              <th class="text-end">Importe</th>
+              <th>Notas</th>
+              <th class="text-center">Estado</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="cotizTareaBody">
+            <tr><td colspan="6" class="text-center text-muted py-3">Cargando…</td></tr>
+          </tbody>
+        </table>
+
+        {# Formulario para agregar nueva cotización a esta tarea #}
+        <div class="border rounded p-3 bg-light">
+          <p class="fw-semibold small mb-2"><i class="bi bi-plus-circle"></i> Agregar cotización</p>
+          <form method="POST" action="{{ url_for('add_presupuesto_obra', obra_id=obra.id) }}">
+            <input type="hidden" name="tarea_id" id="cotizTareaIdHidden">
+            <div class="mb-2">
+              <select class="form-select form-select-sm mb-2" name="proveedor_tipo" id="cotizProvTipo"
+                      onchange="toggleCotizProv(this.value)">
+                <option value="nombre_libre">Nombre libre</option>
+                <option value="existente">Proveedor registrado</option>
+                <option value="nuevo">+ Registrar nuevo proveedor</option>
+              </select>
+              <div id="cotizProvNombreLibre">
+                <input type="text" class="form-control form-control-sm" name="proveedor_nombre" placeholder="Nombre del proveedor">
+              </div>
+              <div id="cotizProvExistente" style="display:none">
+                <select class="form-select form-select-sm" name="proveedor_id">
+                  <option value="">— Seleccionar —</option>
+                  {% for p in proveedores %}
+                  <option value="{{ p.id }}">{{ p.nombre }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div id="cotizProvNuevo" style="display:none" class="border rounded p-2 mt-1 bg-white">
+                <div class="row g-1">
+                  <div class="col-12"><input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_nombre"  placeholder="Nombre *"></div>
+                  <div class="col-6"> <input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_cuit"     placeholder="CUIT"></div>
+                  <div class="col-6"> <input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_telefono" placeholder="Teléfono"></div>
+                  <div class="col-12"><input type="email" class="form-control form-control-sm" name="proveedor_nuevo_email"    placeholder="Email"></div>
+                </div>
+              </div>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-5">
+                <select class="form-select form-select-sm" name="tipo_costo">
+                  <option value="">— Tipo —</option>
+                  <option value="MANO_DE_OBRA">Mano de obra</option>
+                  <option value="MATERIALES">Materiales</option>
+                  <option value="AMBOS">M. de obra + materiales</option>
+                </select>
+              </div>
+              <div class="col-4">
+                <input type="number" class="form-control form-control-sm" name="importe" step="0.01" min="0" placeholder="Importe">
+              </div>
+              <div class="col-3 d-flex align-items-end">
+                <button type="submit" class="btn btn-primary btn-sm w-100">Agregar</button>
+              </div>
+            </div>
+            <div>
+              <input type="text" class="form-control form-control-sm" name="notas" placeholder="Notas (plazo, condiciones…)">
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 {# ── Modal Agregar Cuota ── #}
 <div class="modal fade" id="modalCuota" tabindex="-1">
   <div class="modal-dialog">
@@ -502,6 +605,35 @@
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
+          {% set total_obra = obra.importe_total or 0 %}
+          {% set definido = obra.cuotas | sum(attribute='monto') %}
+          {% set pendiente = total_obra - definido %}
+          {% if obra.importe_total %}
+          <div class="d-flex gap-3 mb-3 p-2 border rounded bg-light small text-center">
+            <div class="flex-fill">
+              <div class="text-muted">Total obra</div>
+              <div class="fw-bold">$ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</div>
+            </div>
+            <div class="flex-fill">
+              <div class="text-muted">Cuotas definidas</div>
+              <div class="fw-bold">$ {{ "%.2f"|format(definido)|replace(".",",") }}</div>
+            </div>
+            <div class="flex-fill">
+              <div class="text-muted">Pendiente</div>
+              <div class="fw-bold {% if pendiente > 0 %}text-success{% elif pendiente < 0 %}text-danger{% endif %}">
+                $ {{ "%.2f"|format(pendiente)|replace(".",",") }}
+              </div>
+            </div>
+            {% if pendiente > 0 %}
+            <div class="d-flex align-items-center">
+              <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                      onclick="document.querySelector('#modalCuota [name=monto]').value='{{ '%.2f'|format(pendiente) }}'">
+                Completar con saldo
+              </button>
+            </div>
+            {% endif %}
+          </div>
+          {% endif %}
           <div class="mb-3">
             <label class="form-label">Descripción (ej: Anticipo, Cuota 1, Saldo final)</label>
             <input type="text" class="form-control" name="descripcion_cuota"
@@ -566,6 +698,13 @@
 </div>
 
 <script>
+const _obraId = {{ obra.id }};
+const _cotizPorTarea = {
+  {% for t in obra.tareas %}"{{ t.id }}": {{ t.cotizaciones | tojson }},
+  {% endfor %}
+};
+const _LABEL_COSTO = {'MANO_DE_OBRA':'Mano de obra','MATERIALES':'Materiales','AMBOS':'M.o.+mat.'};
+
 function setCobrarCuota(id, desc, monto) {
   document.getElementById('formCobrar').action = '/obras/{{ obra.id }}/cuotas/' + id + '/cobrar';
   document.getElementById('txtCobrarDesc').textContent = desc;
@@ -580,6 +719,48 @@ function togglePresupProv(val) {
   document.getElementById('presupProvExistente').style.display   = val === 'existente'    ? '' : 'none';
   document.getElementById('presupProvNombreLibre').style.display = val === 'nombre_libre' ? '' : 'none';
   document.getElementById('presupProvNuevo').style.display       = val === 'nuevo'        ? '' : 'none';
+}
+function toggleCotizProv(val) {
+  document.getElementById('cotizProvExistente').style.display   = val === 'existente'    ? '' : 'none';
+  document.getElementById('cotizProvNombreLibre').style.display = val === 'nombre_libre' ? '' : 'none';
+  document.getElementById('cotizProvNuevo').style.display       = val === 'nuevo'        ? '' : 'none';
+}
+function abrirCotizTarea(btn) {
+  const tid = btn.dataset.tareaId;
+  const tnombre = btn.dataset.tareaNombre;
+  document.getElementById('cotizTareaTitulo').textContent = tnombre;
+  document.getElementById('cotizTareaIdHidden').value = tid;
+  const cotiz = _cotizPorTarea[tid] || [];
+  const tbody = document.getElementById('cotizTareaBody');
+  if (cotiz.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Sin cotizaciones. Agregá proveedores abajo.</td></tr>';
+  } else {
+    tbody.innerHTML = cotiz.map(c => `
+      <tr class="${c.seleccionado ? 'table-success' : ''}">
+        <td>${c.proveedor_nombre || '—'}</td>
+        <td>${_LABEL_COSTO[c.tipo_costo] || (c.tipo_costo || '—')}</td>
+        <td class="text-end fw-semibold">${c.importe ? '$ ' + c.importe.toLocaleString('es-AR',{minimumFractionDigits:2}) : '—'}</td>
+        <td class="small text-muted">${c.notas || ''}</td>
+        <td class="text-center">
+          ${c.seleccionado
+            ? '<span class="badge bg-success"><i class="bi bi-trophy-fill"></i> Adjudicado</span>'
+            : '<span class="badge bg-light text-dark border">Cotización</span>'}
+        </td>
+        <td class="text-nowrap">
+          <form method="POST" action="/obras/${_obraId}/presupuestos/${c.id}/adjudicar" class="d-inline">
+            <button class="btn btn-sm ${c.seleccionado ? 'btn-outline-warning' : 'btn-outline-success'}"
+                    title="${c.seleccionado ? 'Quitar adjudicación' : 'Adjudicar'}">
+              <i class="bi bi-${c.seleccionado ? 'x-circle' : 'trophy'}"></i>
+            </button>
+          </form>
+          ${!c.seleccionado ? `<form method="POST" action="/obras/${_obraId}/presupuestos/${c.id}/eliminar"
+              class="d-inline" onsubmit="return confirm('¿Eliminar esta cotización?')">
+            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+          </form>` : ''}
+        </td>
+      </tr>
+    `).join('');
+  }
 }
 document.addEventListener('DOMContentLoaded', function() {
   var el = document.getElementById('editProvTipo');
