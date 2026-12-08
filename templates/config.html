@@ -83,6 +83,12 @@
               <input type="text" class="form-control" name="edificio_direccion"
                      value="{{ cfg.get('edificio_direccion','') }}">
             </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">CUIT del Consorcio</label>
+              <input type="text" class="form-control" name="consorcio_cuit" maxlength="20"
+                     placeholder="Ej: 30-12345678-9"
+                     value="{{ cfg.get('consorcio_cuit','') }}">
+            </div>
             <div class="col-md-6">
               <label class="form-label fw-semibold">Alias CBU</label>
               <input type="text" class="form-control" name="alias_cbu"
@@ -429,6 +435,79 @@
         <div class="col-12">
           <button class="btn btn-dark"><i class="bi bi-save"></i> Guardar administración</button>
           <a href="{{ url_for('vencimientos') }}" class="btn btn-outline-secondary ms-2"><i class="bi bi-alarm"></i> Vencimientos y alertas</a>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Documentación del Consorcio -->
+<div class="card shadow-sm mb-4" id="documentos">
+  <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-folder2-open"></i> Documentación del Consorcio</span>
+    <span class="badge bg-light text-dark">{{ documentos|length }}</span>
+  </div>
+  <div class="card-body">
+    {% if documentos %}
+    <table class="table table-sm table-hover mb-3">
+      <thead class="table-light">
+        <tr>
+          <th>Nombre</th>
+          <th>Descripción</th>
+          <th>Fecha</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for doc in documentos %}
+        <tr>
+          <td class="fw-semibold">
+            <a href="{{ url_for('ver_documento', did=doc.id) }}" target="_blank" class="text-decoration-none">
+              <i class="bi bi-file-earmark-pdf text-danger"></i> {{ doc.nombre }}
+            </a>
+          </td>
+          <td class="text-muted small">{{ doc.descripcion }}</td>
+          <td class="text-muted small text-nowrap">{{ doc.subido_en }}</td>
+          <td class="text-nowrap">
+            <a href="{{ url_for('ver_documento', did=doc.id) }}" class="btn btn-sm btn-outline-primary"
+               target="_blank" title="Ver / descargar">
+              <i class="bi bi-download"></i>
+            </a>
+            <form method="POST" action="{{ url_for('delete_documento', did=doc.id) }}"
+                  class="d-inline" onsubmit="return confirm('¿Eliminar {{ doc.nombre }}?')">
+              <button class="btn btn-sm btn-outline-danger ms-1" title="Eliminar">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted small mb-3">No hay documentos cargados. Podés subir el alta en ARCA, apertura de cuentas, actas de asamblea, etc.</p>
+    {% endif %}
+    <form method="POST" action="{{ url_for('upload_documento') }}" enctype="multipart/form-data">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+          <label class="form-label fw-semibold small mb-1">Nombre del documento *</label>
+          <input type="text" class="form-control form-control-sm" name="nombre" required
+                 placeholder="Ej: Alta ARCA, Apertura de cuenta">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label fw-semibold small mb-1">Descripción (opcional)</label>
+          <input type="text" class="form-control form-control-sm" name="descripcion"
+                 placeholder="Ej: Inscripción como empleador">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small mb-1">Archivo (PDF o imagen) *</label>
+          <input type="file" class="form-control form-control-sm" name="archivo"
+                 accept=".pdf,.png,.jpg,.jpeg,.gif,.tiff,.bmp" required>
+        </div>
+        <div class="col-md-1">
+          <button type="submit" class="btn btn-secondary btn-sm w-100">
+            <i class="bi bi-upload"></i>
+          </button>
         </div>
       </div>
     </form>

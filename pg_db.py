@@ -3652,3 +3652,54 @@ def exportar_consorcio() -> dict:
     if cons:
         res["consorcios"] = (list(cons.keys()), [tuple(cons.values())])
     return res
+
+
+def ensure_documentos():
+    _ensure_columna("tabla.documentos", """
+        CREATE TABLE IF NOT EXISTS documentos (
+            id           SERIAL PRIMARY KEY,
+            consorcio_id TEXT NOT NULL REFERENCES consorcios(id) ON DELETE CASCADE,
+            nombre       TEXT NOT NULL,
+            descripcion  TEXT,
+            archivo      TEXT NOT NULL,
+            subido_en    TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS documentos_consorcio ON documentos (consorcio_id)
+    """)
+
+
+def get_documentos() -> list:
+    rows = _fetchall(
+        "SELECT * FROM documentos WHERE consorcio_id=%s ORDER BY subido_en DESC",
+        (_cid(),)
+    )
+    return [
+        {
+            "id": r["id"],
+            "nombre": r["nombre"],
+            "descripcion": r["descripcion"] or "",
+            "archivo": r["archivo"],
+            "subido_en": r["subido_en"].strftime("%d/%m/%Y %H:%M"),
+        }
+        for r in rows
+    ]
+
+
+def save_documento(nombre: str, descripcion: str, archivo: str) -> int:
+    return _insert_returning(
+        "INSERT INTO documentos (consorcio_id, nombre, descripcion, archivo) "
+        "VALUES (%s,%s,%s,%s) RETURNING id",
+        (_cid(), nombre, descripcion or None, archivo)
+    )
+
+
+def delete_documento(doc_id: int) -> str | None:
+    """Elimina el registro y devuelve la ruta del archivo, o None si no existía."""
+    row = _fetchone(
+        "SELECT archivo FROM documentos WHERE id=%s AND consorcio_id=%s",
+        (doc_id, _cid())
+    )
+    if not row:
+        return None
+    _exec("DELETE FROM documentos WHERE id=%s AND consorcio_id=%s", (doc_id, _cid()))
+    return row["archivo"]

@@ -207,6 +207,8 @@ _DESC_AUDITORIA = {
     "delete_factura": "Facturas: eliminar",
     "upload_comprobante": "Facturas: adjuntar comprobante",
     "quitar_comprobante": "Facturas: quitar comprobante",
+    "upload_documento": "Documentos: subir",
+    "delete_documento": "Documentos: eliminar",
     "save_pedido": "Presupuestos: guardar pedido",
     "delete_pedido": "Presupuestos: eliminar pedido",
     "save_cotizacion": "Presupuestos: guardar cotización",
@@ -241,6 +243,7 @@ def _contexto_auditoria():
         db.ensure_liq_fecha_cierre()
         db.ensure_liq_piso()
         db.ensure_obras()
+        db.ensure_documentos()
     except Exception as exc:
         app.logger.warning(f"[Auditoría] No se pudo inicializar: {exc}")
     if session.get("consorcio_id"):
@@ -611,6 +614,7 @@ def config():
         data = {
             "edificio_nombre": request.form.get("edificio_nombre", ""),
             "edificio_direccion": request.form.get("edificio_direccion", ""),
+            "consorcio_cuit": request.form.get("consorcio_cuit", ""),
             "alias_cbu": request.form.get("alias_cbu", ""),
             "titular_cuenta": request.form.get("titular_cuenta", ""),
             "administrador": request.form.get("administrador", ""),
@@ -665,7 +669,8 @@ def config():
     return render_template("config.html", cfg=cfg, categorias=categorias,
                            gastos_recurrentes=gastos_recurrentes,
                            tasas_mora=db.get_tasas_mora(), tasa_vigente=db.tasa_mora(cfg),
-                           estados_registro=db.ESTADOS_REGISTRO)
+                           estados_registro=db.ESTADOS_REGISTRO,
+                           documentos=db.get_documentos())
 
 
 @app.route("/config/tasa-mora/add", methods=["POST"])
@@ -2364,6 +2369,79 @@ def quitar_comprobante(fid):
     else:
         flash("Se quitó el comprobante de la factura, pero no se pudo borrar el archivo.", "warning")
     return redirect(url_for("facturas"))
+
+
+@app.route("/config/documentos/upload", methods=["POST"])
+def upload_documento():
+    file = request.files.get("archivo")
+    nombre = request.form.get("nombre", "").strip()
+    descripcion = request.form.get("descripcion", "").strip()
+    if not file or file.filename == "" or not nombre:
+        flash("Completá el nombre y seleccioná un archivo.", "danger")
+        return redirect(url_for("config") + "#documentos")
+    if not _allowed_file(file.filename):
+        flash("Tipo de archivo no permitido. Usá PDF, PNG, JPG, GIF, TIFF o BMP.", "danger")
+        return redirect(url_for("config") + "#documentos")
+    from datetime import datetime as _dt
+    ext = file.filename.rsplit(".", 1)[1].lower()
+    nombre_safe = _sanitize_dirname(nombre)
+    timestamp = _dt.now().strftime("%Y-%m-%d_%H%M%S")
+    if ext == "pdf":
+        datos = file.read()
+    else:
+        from PIL import Image
+        try:
+            img = Image.open(file.stream)
+            if img.mode in ("RGBA", "P", "LA"):
+                img = img.convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, "PDF", resolution=150)
+            datos = buf.getvalue()
+        except Exception:
+            flash("No se pudo leer la imagen.", "danger")
+            return redirect(url_for("config") + "#documentos")
+    ruta = f"documentos/{nombre_safe}_{timestamp}.pdf"
+    try:
+        storage.guardar(f"{db._cid()}/{ruta}", datos, "application/pdf")
+    except storage.StorageError as exc:
+        app.logger.error(f"[Storage] documento: {exc}")
+        flash("No se pudo guardar el archivo. Intentá de nuevo.", "danger")
+        return redirect(url_for("config") + "#documentos")
+    db.save_documento(nombre, descripcion, ruta)
+    flash("Documento guardado.", "success")
+    return redirect(url_for("config") + "#documentos")
+
+
+@app.route("/config/documentos/<int:did>")
+def ver_documento(did):
+    docs = db.get_documentos()
+    doc = next((d for d in docs if d["id"] == did), None)
+    if not doc:
+        flash("Documento no encontrado.", "danger")
+        return redirect(url_for("config") + "#documentos")
+    try:
+        data = storage.leer(f"{db._cid()}/{doc['archivo']}")
+    except storage.StorageError:
+        flash("No se pudo obtener el archivo en este momento.", "danger")
+        return redirect(url_for("config") + "#documentos")
+    if data is None:
+        flash("El archivo no se encontró. Volvé a subirlo.", "danger")
+        return redirect(url_for("config") + "#documentos")
+    nombre_descarga = _sanitize_dirname(doc["nombre"]) + ".pdf"
+    return send_file(io.BytesIO(data), mimetype="application/pdf",
+                     download_name=nombre_descarga)
+
+
+@app.route("/config/documentos/<int:did>/delete", methods=["POST"])
+def delete_documento(did):
+    archivo = db.delete_documento(did)
+    if archivo:
+        try:
+            storage.borrar(f"{db._cid()}/{archivo}")
+        except storage.StorageError as exc:
+            app.logger.warning(f"[Storage] no se pudo borrar documento: {exc}")
+    flash("Documento eliminado.", "success")
+    return redirect(url_for("config") + "#documentos")
 
 
 def _borrar_comprobante(ruta: str) -> bool:
