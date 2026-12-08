@@ -2249,23 +2249,59 @@ def cobrar_cuota_obra(obra_id, cuota_id):
     _authenticate()
     periodo = request.form.get("periodo", "").strip()
     if not periodo:
-        flash("Seleccioná el período de cobro.", "danger")
-        return redirect(url_for("detalle_obra", obra_id=obra_id))
-    obra = db.get_obra(obra_id)
-    if not obra:
-        return redirect(url_for("obras"))
-    if db.liq_esta_cerrada(periodo):
-        flash(f"La liquidación de {mes_largo(periodo)} está cerrada.", "danger")
+        flash("Seleccioná el período.", "danger")
         return redirect(url_for("detalle_obra", obra_id=obra_id))
     try:
-        db.set_contexto_auditoria(session.get("usuario_email", ""), "Cobrar cuota de obra")
-        db.cobrar_cuota_obra(cuota_id, periodo, obra["descripcion"])
-        if db.liquidacion_existe(periodo) and not db.liq_esta_cerrada(periodo):
-            db.generar_liquidacion(periodo)
-        flash(f"Cuota cargada en Gastos de {mes_largo(periodo)}.", "success")
+        db.set_contexto_auditoria(session.get("usuario_email", ""), "Distribuir cuota de obra entre UF")
+        n = db.distribuir_cuota_obra(cuota_id, periodo)
+        flash(f"Cuota distribuida entre {n} unidades. Período: {mes_largo(periodo)}.", "success")
     except ValueError as e:
         flash(str(e), "danger")
     return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/cuotas/<int:cuota_id>/cobros/<int:cobro_id>/pagar", methods=["POST"])
+def pagar_cobro_ext(obra_id, cuota_id, cobro_id):
+    _authenticate()
+    fecha = request.form.get("fecha", "").strip() or db.fecha_sistema().strftime("%Y-%m-%d")
+    try:
+        db.set_contexto_auditoria(session.get("usuario_email", ""), "Registrar pago cobro extraordinario UF")
+        db.registrar_pago_cobro_ext(cobro_id, fecha)
+    except ValueError as e:
+        flash(str(e), "danger")
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/cuotas/<int:cuota_id>/cobros/<int:cobro_id>/anular", methods=["POST"])
+def anular_cobro_ext(obra_id, cuota_id, cobro_id):
+    _authenticate()
+    try:
+        db.set_contexto_auditoria(session.get("usuario_email", ""), "Anular pago cobro extraordinario UF")
+        db.anular_pago_cobro_ext(cobro_id)
+    except ValueError as e:
+        flash(str(e), "danger")
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/cuotas/<int:cuota_id>/cobros/<int:cobro_id>/pdf")
+def pdf_cobro_ext(obra_id, cuota_id, cobro_id):
+    _authenticate()
+    from pdf_gen import generar_boleta_cobro_ext
+    obra = db.get_obra(obra_id)
+    if not obra:
+        abort(404)
+    cobro = next((cb for c in obra["cuotas"] if c["id"] == cuota_id
+                  for cb in c["cobros"] if cb["id"] == cobro_id), None)
+    cuota = next((c for c in obra["cuotas"] if c["id"] == cuota_id), None)
+    if not cobro or not cuota:
+        abort(404)
+    cfg = db.get_config()
+    _logo = db.get_logo()
+    logo_bytes = base64.b64decode(_logo["b64"]) if _logo else None
+    pdf_bytes = generar_boleta_cobro_ext(obra, cuota, cobro, cfg, logo_bytes=logo_bytes)
+    nombre = f"boleta_ext_{obra_id}_{cobro['unidad']}_{cobro['periodo'] or 'sf'}.pdf"
+    return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf",
+                     as_attachment=False, download_name=nombre)
 
 
 @app.route("/obras/<int:obra_id>/cuotas/<int:cuota_id>/eliminar", methods=["POST"])

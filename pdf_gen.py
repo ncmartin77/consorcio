@@ -1145,3 +1145,168 @@ def _prev_periodo_helper(periodo: str) -> str:
     if m == 1:
         return f"{y-1}-12"
     return f"{y}-{m-1:02d}"
+
+
+def generar_boleta_cobro_ext(obra: dict, cuota: dict, cobro: dict,
+                              config: dict, logo_bytes: bytes = None) -> bytes:
+    """
+    Boleta individual de expensa extraordinaria dirigida al propietario/inquilino de la UF.
+    Una página, diseño similar al recibo de pago ordinario.
+    """
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4,
+                            rightMargin=1.5*cm, leftMargin=1.5*cm,
+                            topMargin=1.5*cm, bottomMargin=1.5*cm)
+
+    c_azul   = colors.HexColor("#1a3a5c")
+    c_verde  = colors.HexColor("#196619")
+    c_rojo   = colors.HexColor("#c00000")
+    c_gris   = colors.HexColor("#4a4a4a")
+    c_ambar  = colors.HexColor("#b8860b")
+    c_negro  = colors.black
+
+    def st(name, **kw):
+        defaults = {"fontName": "Helvetica", "fontSize": 9, "textColor": c_negro}
+        defaults.update(kw)
+        return ParagraphStyle(name, **defaults)
+
+    edificio = config.get("edificio_nombre", "EDIFICIO")
+    admin    = config.get("administrador", "")
+    telefono = config.get("telefono", "")
+    email    = config.get("email", "")
+
+    unidad_num   = cobro.get("unidad", "")
+    uf_desc      = cobro.get("uf_descripcion", "")
+    propietario  = cobro.get("propietario", "")
+    inquilino    = cobro.get("inquilino", "")
+    persona      = propietario or unidad_num
+    monto        = float(cobro.get("monto", 0))
+    estado       = cobro.get("estado", "PENDIENTE")
+    fecha_pago   = cobro.get("fecha_pago", "")
+    periodo      = cobro.get("periodo", "")
+    obra_desc    = obra.get("descripcion", "")
+    cuota_label  = cuota.get("descripcion_cuota") or \
+                   ("Anticipo" if cuota.get("numero") == 0 else f"Cuota {cuota.get('numero', '')}")
+
+    meses_es = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio",
+                "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+    def _mes_largo(p):
+        try:
+            return f"{meses_es[int(p[5:7])].capitalize()} {p[:4]}"
+        except Exception:
+            return p
+
+    story = []
+
+    # ── Título ──
+    titulo_par = Paragraph(
+        f"EXPENSA EXTRAORDINARIA — {edificio.upper()}",
+        st("tit", fontSize=13, fontName="Helvetica-Bold", alignment=TA_CENTER,
+           textColor=c_azul, spaceAfter=4))
+    logo_img = _make_logo_image(logo_bytes, max_height_cm=1.5)
+    if logo_img:
+        tit_t = Table([[logo_img, titulo_par, ""]], colWidths=[2.5*cm, 13*cm, 2.5*cm])
+        tit_t.setStyle(TableStyle([("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+                                    ("BOTTOMPADDING", (0,0), (-1,-1), 4)]))
+        story.append(tit_t)
+    else:
+        story.append(titulo_par)
+
+    # ── Cabecera UF ──
+    periodo_txt = _mes_largo(periodo) if periodo else "—"
+    header_data = [[f"PERÍODO: {periodo_txt.upper()}", f"UFN°{unidad_num} / {uf_desc}", ""]]
+    ht = Table(header_data, colWidths=[6*cm, 9*cm, 3*cm])
+    ht.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,-1), c_azul),
+        ("TEXTCOLOR",  (0,0), (-1,-1), colors.white),
+        ("FONTNAME",   (0,0), (-1,-1), "Helvetica-Bold"),
+        ("FONTSIZE",   (0,0), (-1,-1), 10),
+        ("ALIGN",      (0,0), (0,-1),  "LEFT"),
+        ("ALIGN",      (1,0), (1,-1),  "CENTER"),
+        ("PADDING",    (0,0), (-1,-1), 6),
+    ]))
+    story.append(Spacer(1, 0.3*cm))
+    story.append(ht)
+    story.append(Spacer(1, 0.4*cm))
+
+    # ── Destinatario ──
+    story.append(Paragraph(f"<b>Propietario:</b> {propietario or '—'}", st("p1", fontSize=10, spaceAfter=2)))
+    if inquilino:
+        story.append(Paragraph(f"<b>Inquilino:</b> {inquilino}", st("p2", fontSize=10, spaceAfter=2)))
+    story.append(Spacer(1, 0.3*cm))
+
+    # ── Detalle de la obra ──
+    story.append(HRFlowable(width="100%", thickness=0.5, color=c_azul))
+    story.append(Spacer(1, 0.2*cm))
+    det_data = [
+        ["Obra / Descripción", obra_desc],
+        ["Concepto",           cuota_label],
+        ["Importe total obra", _fmt(obra.get("importe_total")) if obra.get("importe_total") else "—"],
+    ]
+    det_t = Table(det_data, colWidths=[5*cm, 13*cm])
+    det_t.setStyle(TableStyle([
+        ("FONTNAME",  (0,0), (0,-1), "Helvetica-Bold"),
+        ("FONTSIZE",  (0,0), (-1,-1), 9),
+        ("TEXTCOLOR", (0,0), (0,-1), c_gris),
+        ("VALIGN",    (0,0), (-1,-1), "TOP"),
+        ("TOPPADDING",(0,0), (-1,-1), 3),
+    ]))
+    story.append(det_t)
+    story.append(Spacer(1, 0.3*cm))
+
+    # ── Monto a pagar ──
+    story.append(HRFlowable(width="100%", thickness=0.5, color=c_azul))
+    story.append(Spacer(1, 0.2*cm))
+    monto_color = c_verde if estado == "PAGADO" else c_rojo
+    monto_data = [["MONTO A PAGAR:", _fmt(monto)]]
+    mt = Table(monto_data, colWidths=[8*cm, 10*cm])
+    mt.setStyle(TableStyle([
+        ("FONTNAME",   (0,0), (-1,-1), "Helvetica-Bold"),
+        ("FONTSIZE",   (0,0), (0,-1),  11),
+        ("FONTSIZE",   (1,0), (1,-1),  15),
+        ("TEXTCOLOR",  (1,0), (1,-1),  monto_color),
+        ("ALIGN",      (1,0), (1,-1),  "RIGHT"),
+        ("VALIGN",     (0,0), (-1,-1), "MIDDLE"),
+        ("TOPPADDING", (0,0), (-1,-1), 6),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 6),
+    ]))
+    story.append(mt)
+    story.append(Spacer(1, 0.3*cm))
+
+    # ── Estado ──
+    if estado == "PAGADO":
+        fp = fecha_pago
+        try:
+            from datetime import datetime as _dt
+            fp = _dt.strptime(fecha_pago, "%Y-%m-%d").strftime("%d/%m/%Y")
+        except Exception:
+            pass
+        story.append(Paragraph(
+            f'<font color="#196619"><b>✓ PAGADO el {fp}</b></font>',
+            st("pagado", fontSize=12, alignment=TA_CENTER, spaceAfter=4)))
+    else:
+        story.append(Paragraph(
+            "<b>PENDIENTE DE PAGO</b>",
+            st("pend", fontSize=11, alignment=TA_CENTER, textColor=c_rojo, spaceAfter=4)))
+        story.append(Spacer(1, 0.4*cm))
+        story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#cccccc")))
+        story.append(Spacer(1, 0.2*cm))
+        story.append(Paragraph("Lugar y fecha de pago:", st("lbl", fontSize=9, textColor=c_gris)))
+        story.append(Spacer(1, 1.2*cm))
+        story.append(HRFlowable(width="60%", thickness=0.5, color=c_negro))
+        story.append(Spacer(1, 0.1*cm))
+        story.append(Paragraph("Firma / Sello", st("firma", fontSize=8, textColor=c_gris, alignment=TA_CENTER)))
+
+    # ── Pie ──
+    story.append(Spacer(1, 0.6*cm))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#cccccc")))
+    story.append(Spacer(1, 0.1*cm))
+    pie_parts = [edificio]
+    if admin:   pie_parts.append(f"Adm.: {admin}")
+    if telefono: pie_parts.append(f"Tel: {telefono}")
+    if email:   pie_parts.append(email)
+    story.append(Paragraph(" · ".join(pie_parts),
+                            st("pie", fontSize=7, textColor=c_gris, alignment=TA_CENTER)))
+
+    doc.build(story)
+    return buffer.getvalue()

@@ -3258,6 +3258,26 @@ def ensure_obras():
         "ALTER TABLE tareas_obra ADD COLUMN IF NOT EXISTS proveedor_nombre TEXT")
     _ensure_columna("tareas_obra.importe",
         "ALTER TABLE tareas_obra ADD COLUMN IF NOT EXISTS importe NUMERIC(14,2)")
+    # v11.21: cobros extraordinarios por UF
+    _ensure_columna("cuotas_obra.distribuida",
+        "ALTER TABLE cuotas_obra ADD COLUMN IF NOT EXISTS distribuida BOOLEAN DEFAULT FALSE")
+    _ensure_columna("tabla.cobros_ext_uf", """
+        CREATE TABLE IF NOT EXISTS cobros_ext_uf (
+            id               SERIAL PRIMARY KEY,
+            consorcio_id     TEXT NOT NULL REFERENCES consorcios(id) ON DELETE CASCADE,
+            cuota_obra_id    INTEGER NOT NULL REFERENCES cuotas_obra(id) ON DELETE CASCADE,
+            obra_id          INTEGER NOT NULL REFERENCES obras(id) ON DELETE CASCADE,
+            unidad           TEXT NOT NULL,
+            descripcion      TEXT,
+            monto            NUMERIC(14,2) NOT NULL,
+            estado           VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+            periodo          TEXT,
+            fecha_pago       DATE,
+            caja_id          INTEGER REFERENCES caja(id) ON DELETE SET NULL,
+            UNIQUE(consorcio_id, cuota_obra_id, unidad)
+        );
+        CREATE INDEX IF NOT EXISTS cobros_ext_uf_cuota ON cobros_ext_uf (cuota_obra_id)
+    """)
 
 
 # ── Obras CRUD ────────────────────────────────────────────────────────────────
@@ -3306,6 +3326,8 @@ def get_obra(obra_id: int) -> dict | None:
         return None
     obra = _obra_row(r)
     obra["cuotas"] = get_cuotas_obra(obra_id)
+    for c in obra["cuotas"]:
+        c["cobros"] = get_cobros_ext_cuota(c["id"])
     obra["presupuestos"] = get_presupuestos_obra(obra_id)
     obra["tareas"] = get_tareas_obra(obra_id)
     for t in obra["tareas"]:
@@ -3483,7 +3505,7 @@ def get_cuotas_obra(obra_id: int) -> list:
         "monto": float(r["monto"]),
         "financiacion": r["financiacion"] or "EXPENSAS",
         "gasto_id": r["gasto_id"],
-        "cobrada": r["gasto_id"] is not None,
+        "cobrada": bool(r.get("distribuida")) or (r["gasto_id"] is not None),
     } for r in rows]
 
 
@@ -3530,8 +3552,115 @@ def cobrar_cuota_obra(cuota_id: int, periodo: str, obra_descripcion: str) -> int
 
 
 def delete_cuota_obra(cuota_id: int):
-    _exec("DELETE FROM cuotas_obra WHERE id=%s AND consorcio_id=%s AND gasto_id IS NULL",
+    _exec("DELETE FROM cuotas_obra WHERE id=%s AND consorcio_id=%s AND gasto_id IS NULL AND (distribuida IS NULL OR distribuida = FALSE)",
           (cuota_id, _cid()))
+
+
+# ── Cobros extraordinarios por UF ─────────────────────────────────────────────
+
+def distribuir_cuota_obra(cuota_id: int, periodo: str) -> int:
+    """Distribuye el monto de la cuota entre todas las UF activas por porcentaje.
+    Crea un registro en cobros_ext_uf por cada unidad. Devuelve cantidad de filas creadas."""
+    cuota = _fetchone("SELECT * FROM cuotas_obra WHERE id=%s AND consorcio_id=%s",
+                      (cuota_id, _cid()))
+    if not cuota:
+        raise ValueError("Cuota no encontrada")
+    if cuota.get("distribuida"):
+        raise ValueError("Esta cuota ya fue distribuida entre las unidades")
+    obra = _fetchone("SELECT descripcion FROM obras WHERE id=%s AND consorcio_id=%s",
+                     (cuota["obra_id"], _cid()))
+    label = cuota["descripcion_cuota"] or ("Anticipo" if cuota["numero"] == 0 else f"Cuota {cuota['numero']}")
+    concepto = f"{obra['descripcion']} — {label}"
+
+    unidades = get_unidades(solo_activas=True)
+    categorias = [c["nombre"] for c in get_categorias()]
+    total = float(cuota["monto"])
+    repartido = 0.0
+    n = 0
+    for idx, u in enumerate(unidades):
+        pct_vals = [float(u[f"pct_{c}"]) for c in categorias if u.get(f"pct_{c}")]
+        pct = pct_vals[0] if len(pct_vals) == 1 else (sum(pct_vals) / len(pct_vals) if pct_vals else 0.0)
+        if idx == len(unidades) - 1 and total > 0:
+            monto_uf = round(total - repartido, 2)
+        else:
+            monto_uf = round(total * pct / 100, 2)
+            repartido += monto_uf
+        if monto_uf <= 0:
+            continue
+        _exec("""INSERT INTO cobros_ext_uf
+                 (consorcio_id, cuota_obra_id, obra_id, unidad, descripcion, monto, estado, periodo)
+                 VALUES (%s,%s,%s,%s,%s,%s,'PENDIENTE',%s)
+                 ON CONFLICT (consorcio_id, cuota_obra_id, unidad) DO NOTHING""",
+              (_cid(), cuota_id, cuota["obra_id"], str(u["numero"]), concepto, monto_uf, periodo))
+        n += 1
+    _exec("UPDATE cuotas_obra SET distribuida=TRUE WHERE id=%s AND consorcio_id=%s",
+          (cuota_id, _cid()))
+    return n
+
+
+def get_cobros_ext_cuota(cuota_id: int) -> list:
+    rows = _fetchall(
+        """SELECT c.*, u.descripcion AS uf_descripcion, u.propietario, u.inquilino
+           FROM cobros_ext_uf c
+           LEFT JOIN unidades u ON c.unidad = u.numero AND u.consorcio_id = c.consorcio_id
+           WHERE c.cuota_obra_id=%s AND c.consorcio_id=%s ORDER BY c.unidad""",
+        (cuota_id, _cid())
+    )
+    return [{
+        "id": r["id"],
+        "cuota_obra_id": r["cuota_obra_id"],
+        "obra_id": r["obra_id"],
+        "unidad": r["unidad"],
+        "uf_descripcion": r.get("uf_descripcion") or "",
+        "propietario": r.get("propietario") or "",
+        "inquilino": r.get("inquilino") or "",
+        "descripcion": r["descripcion"] or "",
+        "monto": float(r["monto"]),
+        "estado": r["estado"] or "PENDIENTE",
+        "periodo": r["periodo"] or "",
+        "fecha_pago": r["fecha_pago"].strftime("%Y-%m-%d") if r.get("fecha_pago") else "",
+        "caja_id": r.get("caja_id"),
+    } for r in rows]
+
+
+def registrar_pago_cobro_ext(cobro_id: int, fecha: str) -> int:
+    """Registra el pago de un cobro extraordinario de UF: crea entrada en Caja y marca PAGADO."""
+    cobro = _fetchone("SELECT * FROM cobros_ext_uf WHERE id=%s AND consorcio_id=%s",
+                      (cobro_id, _cid()))
+    if not cobro:
+        raise ValueError("Cobro no encontrado")
+    if cobro["estado"] == "PAGADO":
+        raise ValueError("Este cobro ya está pagado")
+    mes = fecha[:7]
+    if caja_mes_bloqueado(mes):
+        raise ValueError(f"La caja de {mes} está cerrada")
+    persona = cobro.get("propietario") or f"UF {cobro['unidad']}"
+    desc = f"[Cobro ext.] {cobro['descripcion']} — {persona}"[:200]
+    caja_id = _insert_returning(
+        "INSERT INTO caja (consorcio_id, fecha, descripcion, tipo, categoria, importe) "
+        "VALUES (%s,%s,%s,'ENTRADA','Expensas',%s) RETURNING id",
+        (_cid(), fecha, desc, float(cobro["monto"])))
+    _exec("""UPDATE cobros_ext_uf SET estado='PAGADO', fecha_pago=%s, caja_id=%s
+             WHERE id=%s AND consorcio_id=%s""",
+          (fecha, caja_id, cobro_id, _cid()))
+    return caja_id
+
+
+def anular_pago_cobro_ext(cobro_id: int):
+    """Revierte el pago de un cobro extraordinario: elimina la entrada de Caja y vuelve a PENDIENTE."""
+    cobro = _fetchone("SELECT * FROM cobros_ext_uf WHERE id=%s AND consorcio_id=%s",
+                      (cobro_id, _cid()))
+    if not cobro or cobro["estado"] != "PAGADO":
+        raise ValueError("Cobro no encontrado o no está pagado")
+    if cobro.get("caja_id"):
+        mes = cobro["fecha_pago"].strftime("%Y-%m") if cobro.get("fecha_pago") else ""
+        if mes and caja_mes_bloqueado(mes):
+            raise ValueError(f"La caja de {mes} está cerrada, no se puede anular")
+        _exec("DELETE FROM caja WHERE id=%s AND consorcio_id=%s",
+              (cobro["caja_id"], _cid()))
+    _exec("""UPDATE cobros_ext_uf SET estado='PENDIENTE', fecha_pago=NULL, caja_id=NULL
+             WHERE id=%s AND consorcio_id=%s""",
+          (cobro_id, _cid()))
 
 
 # ── Tareas de obra ────────────────────────────────────────────────────────────

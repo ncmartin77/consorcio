@@ -256,17 +256,31 @@
               </td>
               <td class="text-center">
                 {% if c.cobrada %}
-                  <span class="badge bg-success"><i class="bi bi-check-circle-fill"></i> Cobrada</span>
+                  {% set n_pag = c.cobros | selectattr('estado','equalto','PAGADO') | list | length %}
+                  {% set n_tot = c.cobros | length %}
+                  {% if n_pag == n_tot and n_tot > 0 %}
+                    <span class="badge bg-success"><i class="bi bi-check-circle-fill"></i> Cobrada</span>
+                  {% else %}
+                    <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split"></i> {{ n_pag }}/{{ n_tot }} cobradas</span>
+                  {% endif %}
                 {% else %}
                   <span class="badge bg-secondary">Pendiente</span>
                 {% endif %}
               </td>
               <td class="text-nowrap">
-                {% if not c.cobrada %}
+                {% if c.cobrada %}
+                <button class="btn btn-sm btn-outline-primary"
+                        data-bs-toggle="modal" data-bs-target="#modalCobrosCuota"
+                        data-cuota-id="{{ c.id }}"
+                        data-cuota-label="{{ (c.descripcion_cuota or ('Anticipo' if c.numero == 0 else 'Cuota ' ~ c.numero)) | e }}"
+                        onclick="abrirCobrosCuota(this)">
+                  <i class="bi bi-people"></i> Ver cobros
+                </button>
+                {% else %}
                 <button class="btn btn-sm btn-outline-success"
                         data-bs-toggle="modal" data-bs-target="#modalCobrar"
                         onclick="setCobrarCuota({{ c.id }}, '{{ c.descripcion_cuota or ('Anticipo' if c.numero == 0 else 'Cuota ' ~ c.numero) }}', {{ c.monto }})">
-                  <i class="bi bi-cash-coin"></i> Cobrar
+                  <i class="bi bi-cash-coin"></i> Distribuir
                 </button>
                 <form method="POST" action="{{ url_for('eliminar_cuota_obra', obra_id=obra.id, cuota_id=c.id) }}"
                       class="d-inline" onsubmit="return confirm('¿Eliminar esta cuota?')">
@@ -680,19 +694,56 @@
           </div>
           {% endif %}
           <div class="alert alert-info small mb-3">
-            Al confirmar se cargará un gasto en <strong>Gastos Mensuales</strong> del período elegido
-            y se recalculará la liquidación si está abierta.
+            Al confirmar se distribuirá el monto entre las <strong>unidades funcionales</strong>
+            según sus porcentajes. Cada propietario recibirá su boleta individual y podrá pagar
+            directamente desde esta pantalla. Los pagos impactan en la <strong>Caja Diaria</strong>.
           </div>
           <div class="mb-3">
-            <label class="form-label">Período en que entra el gasto *</label>
+            <label class="form-label">Período de cobro *</label>
             <input type="month" class="form-control" name="periodo" value="{{ hoy_sistema[:7] }}" required>
           </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-          <button type="submit" class="btn btn-success"><i class="bi bi-check-circle"></i> Cobrar</button>
+          <button type="submit" class="btn btn-success"><i class="bi bi-check-circle"></i> Distribuir entre UF</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+{# ── Modal Cobros por UF ── #}
+<div class="modal fade" id="modalCobrosCuota" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-people"></i> Cobros UF — <span id="cobrosCuotaLabel"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-0">
+        {# Resumen ─ llenado por JS #}
+        <div id="cobrosCuotaResumen" class="d-flex gap-3 p-3 border-bottom bg-light small text-center"></div>
+        <div class="table-responsive">
+          <table class="table table-hover mb-0 small">
+            <thead class="table-light">
+              <tr>
+                <th>UF</th>
+                <th>Propietario / Inquilino</th>
+                <th class="text-end">Monto</th>
+                <th class="text-center">Estado</th>
+                <th class="text-center">Fecha pago</th>
+                <th style="width:160px"></th>
+              </tr>
+            </thead>
+            <tbody id="cobrosCuotaBody">
+              <tr><td colspan="6" class="text-center text-muted py-3">Cargando…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
     </div>
   </div>
 </div>
@@ -703,12 +754,70 @@ const _cotizPorTarea = {
   {% for t in obra.tareas %}"{{ t.id }}": {{ t.cotizaciones | tojson }},
   {% endfor %}
 };
+const _cobrosPorCuota = {
+  {% for c in obra.cuotas %}"{{ c.id }}": {{ c.cobros | tojson }},
+  {% endfor %}
+};
 const _LABEL_COSTO = {'MANO_DE_OBRA':'Mano de obra','MATERIALES':'Materiales','AMBOS':'M.o.+mat.'};
+const _HOY = '{{ hoy_sistema[:10] }}';
 
 function setCobrarCuota(id, desc, monto) {
   document.getElementById('formCobrar').action = '/obras/{{ obra.id }}/cuotas/' + id + '/cobrar';
   document.getElementById('txtCobrarDesc').textContent = desc;
   document.getElementById('txtCobrarMonto').textContent = '$ ' + monto.toLocaleString('es-AR', {minimumFractionDigits:2});
+}
+
+function abrirCobrosCuota(btn) {
+  const cid = btn.dataset.cuotaId;
+  const clabel = btn.dataset.cuotaLabel;
+  document.getElementById('cobrosCuotaLabel').textContent = clabel;
+  const cobros = _cobrosPorCuota[cid] || [];
+  const total   = cobros.reduce((s,c) => s + c.monto, 0);
+  const pagado  = cobros.filter(c => c.estado === 'PAGADO').reduce((s,c) => s + c.monto, 0);
+  const pendiente = total - pagado;
+  const fmt = v => '$ ' + v.toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
+  document.getElementById('cobrosCuotaResumen').innerHTML = `
+    <div class="flex-fill"><div class="text-muted">Total</div><div class="fw-bold">${fmt(total)}</div></div>
+    <div class="flex-fill"><div class="text-muted">Cobrado</div><div class="fw-bold text-success">${fmt(pagado)}</div></div>
+    <div class="flex-fill"><div class="text-muted">Pendiente</div><div class="fw-bold ${pendiente > 0 ? 'text-danger' : 'text-success'}">${fmt(pendiente)}</div></div>
+  `;
+  const tbody = document.getElementById('cobrosCuotaBody');
+  if (!cobros.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Sin cobros registrados.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = cobros.map(c => {
+    const pagado_c = c.estado === 'PAGADO';
+    const fp = c.fecha_pago ? c.fecha_pago.split('-').reverse().join('/') : '—';
+    const persona = c.propietario || c.inquilino || `UF ${c.unidad}`;
+    const urlPDF  = `/obras/${_obraId}/cuotas/${cid}/cobros/${c.id}/pdf`;
+    const urlPagar  = `/obras/${_obraId}/cuotas/${cid}/cobros/${c.id}/pagar`;
+    const urlAnular = `/obras/${_obraId}/cuotas/${cid}/cobros/${c.id}/anular`;
+    return `<tr class="${pagado_c ? 'table-success' : ''}">
+      <td class="fw-bold">UF ${c.unidad}</td>
+      <td>${persona}${c.uf_descripcion ? '<br><small class="text-muted">'+c.uf_descripcion+'</small>' : ''}</td>
+      <td class="text-end fw-semibold">${fmt(c.monto)}</td>
+      <td class="text-center">${pagado_c
+        ? '<span class="badge bg-success"><i class="bi bi-check-circle-fill"></i> Pagado</span>'
+        : '<span class="badge bg-secondary">Pendiente</span>'}</td>
+      <td class="text-center">${fp}</td>
+      <td class="text-nowrap">
+        <a href="${urlPDF}" target="_blank" class="btn btn-sm btn-outline-danger" title="Boleta PDF">
+          <i class="bi bi-file-earmark-pdf"></i>
+        </a>
+        ${pagado_c
+          ? `<form method="POST" action="${urlAnular}" class="d-inline"
+                onsubmit="return confirm('¿Anular el pago de esta UF?')">
+               <button class="btn btn-sm btn-outline-warning" title="Anular pago"><i class="bi bi-arrow-counterclockwise"></i></button>
+             </form>`
+          : `<form method="POST" action="${urlPagar}" class="d-inline">
+               <input type="hidden" name="fecha" value="${_HOY}">
+               <button class="btn btn-sm btn-outline-success" title="Registrar pago"><i class="bi bi-cash-coin"></i></button>
+             </form>`
+        }
+      </td>
+    </tr>`;
+  }).join('');
 }
 function toggleEditProv(val) {
   document.getElementById('editProvExistente').style.display   = val === 'existente'    ? '' : 'none';
