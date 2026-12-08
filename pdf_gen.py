@@ -295,13 +295,6 @@ def generar_pdf_liquidacion(liquidacion_rows: list, gastos: list, config: dict, 
         if idx < len(liquidacion_rows) - 1:
             story.append(PageBreak())
 
-    # Timestamp al pie de la última página
-    story.append(Spacer(1, 0.3 * cm))
-    story.append(Paragraph(
-        f"Generado el {_fecha_generacion(config)}",
-        ParagraphStyle("ts", fontSize=7, fontName="Helvetica", alignment=TA_RIGHT,
-                       textColor=colors.HexColor("#888888"))))
-
     doc.build(story)
     return buffer.getvalue()
 
@@ -385,30 +378,13 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
     story.append(HRFlowable(width="100%", thickness=2, color=c_azul))
     story.append(Spacer(1, 0.3*cm))
 
-    # Resumen financiero en 4 cajas (se agrega debajo de la tabla de unidades)
-    res_data = [
-        ["TOTAL GASTOS", "TOTAL A COBRAR", "COBRADO", "PENDIENTE"],
-        [_fmt(total_gastos), _fmt(total_a_cobrar), _fmt(total_cobrado), _fmt(total_pendiente)],
-    ]
-    res_t = Table(res_data, colWidths=[6.8*cm]*4)  # = 27.2 cm
-    res_t.setStyle(TableStyle([
-        ("BACKGROUND", (0,0), (-1,0), c_azul), ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"), ("FONTSIZE", (0,0), (-1,0), 8),
-        ("FONTNAME", (0,1), (-1,1), "Helvetica-Bold"), ("FONTSIZE", (0,1), (-1,1), 10),
-        ("TEXTCOLOR", (3,1), (3,1), c_rojo),
-        ("ALIGN", (0,0), (-1,-1), "CENTER"), ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
-        ("ROWBACKGROUNDS", (0,1), (-1,1), [colors.HexColor("#e8f0fe")]),
-        ("GRID", (0,0), (-1,-1), 0.4, colors.grey),
-        ("TOPPADDING", (0,0), (-1,-1), 5), ("BOTTOMPADDING", (0,0), (-1,-1), 5),
-    ]))
-
     # Tabla de unidades
     story.append(Paragraph("DETALLE POR UNIDAD FUNCIONAL",
                             st("h", fontSize=9, fontName="Helvetica-Bold", textColor=c_azul,
                                spaceAfter=4)))
     con_interes = any(float(r.get("interes") or 0) for r in liquidacion_rows)
     uf_header = ["UF", "Descripción", "Prop./Inquilino", "%", "Liquidado mes ant.", "Pago anterior",
-                 "Deuda", "Expensas", "Total", "Pagado", "MONTO A PAGAR"]
+                 "Deuda", "Expensas", "Total", "MONTO A PAGAR"]
     if con_interes:
         uf_header.insert(7, "Interés")
     uf_data = [uf_header]
@@ -444,7 +420,6 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
             _fmt(r["deuda_anterior"]) if r["deuda_anterior"] else "—",
             _fmt(r["expensas"]),
             _fmt(r["total_a_pagar"]),
-            est,
             saldo_display,
         ]
         if con_interes:
@@ -457,16 +432,16 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
                 _fmt(round(total_liq_ant, 2)) if anterior else "—",
                 _fmt(round(total_pago_ant, 2)) if anterior else "—",
                 _fmt(total_deuda) if total_deuda else "—", _fmt(total_gastos), _fmt(total_a_cobrar),
-                _fmt(total_cobrado), _fmt(total_pendiente)]
+                _fmt(total_pendiente)]
     if con_interes:
         fila_tot.insert(7, _fmt(round(sum(float(r.get("interes") or 0) for r in liquidacion_rows), 2)))
     uf_data.append(fila_tot)
 
     # A4 horizontal: ancho útil = 29.7 - 2*1.2 = 27.3 cm → 11 columnas (12 con interés)
     # Columnas de importes anchas para que entren los totales (ej. $ 1.316.352,34)
-    col_w = [1.0*cm, 3.2*cm, 3.4*cm, 1.6*cm, 2.6*cm, 2.6*cm, 2.5*cm, 2.6*cm, 2.7*cm, 2.4*cm, 2.6*cm]  # = 27.2 cm
+    col_w = [1.0*cm, 3.8*cm, 4.0*cm, 1.6*cm, 2.6*cm, 2.6*cm, 2.5*cm, 2.6*cm, 3.3*cm, 3.2*cm]  # = 27.2 cm
     if con_interes:
-        col_w = [1.0*cm, 2.8*cm, 3.0*cm, 1.4*cm, 2.5*cm, 2.5*cm, 2.4*cm, 1.8*cm, 2.5*cm, 2.6*cm, 2.2*cm, 2.5*cm]  # = 27.2 cm
+        col_w = [1.0*cm, 3.5*cm, 3.8*cm, 1.4*cm, 2.5*cm, 2.5*cm, 2.4*cm, 1.8*cm, 2.5*cm, 2.6*cm, 3.2*cm]  # = 27.2 cm
     uf_t = Table(uf_data, colWidths=col_w, repeatRows=1)
     n = len(uf_data)
     uf_t.setStyle(TableStyle([
@@ -476,7 +451,7 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
         ("FONTNAME", (0,n-1), (-1,n-1), "Helvetica-Bold"),
         ("BACKGROUND", (0,n-1), (-1,n-1), colors.HexColor("#dce8f8")),
         ("ROWBACKGROUNDS", (0,1), (-1,n-2), [colors.white, colors.HexColor("#f5f5f5")]),
-        ("ALIGN", (3,0), (-1,-1), "RIGHT"), ("ALIGN", (len(uf_header)-2, 0), (len(uf_header)-2, -1), "CENTER"),
+        ("ALIGN", (3,0), (-1,-1), "RIGHT"),
         ("ALIGN", (0,0), (0,-1), "CENTER"),
         ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
         ("GRID", (0,0), (-1,-1), 0.3, colors.grey),
@@ -484,8 +459,6 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
         ("LEFTPADDING", (0,0), (-1,-1), 3),
     ]))
     story.append(uf_t)
-    story.append(Spacer(1, 0.2*cm))
-    story.append(KeepTogether([res_t]))  # totales inmediatamente debajo de la tabla de unidades, sin partirse
     story.append(Spacer(1, 0.5*cm))
 
     # Gastos ordinarios del mes (sin aporte al fondo ni extraordinarios) + cuadros a la derecha
@@ -551,7 +524,7 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
                  ["+ Aporte al Fondo de Reserva", _fmt(aporte_fr)]]
     if extra_cobrar:
         base_data.append(["+ Gastos extraordinarios", _fmt(extra_cobrar)])
-    base_data.append(["= Total a repartir", _fmt(total_gastos)])
+    base_data.append(["= Total a repartir entre UF", _fmt(total_gastos)])
     nb = len(base_data)
     fila_total = nb - 1
     bt = Table(base_data, colWidths=[7.4*cm, 3.4*cm])
@@ -611,7 +584,6 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
                  [f"Aporte liquidado ({mes_gastos_txt})", _fmt(fr_.get("aporte", 0))]]
         if fr_.get("usos"):
             fdata.append(["Gastos pagados con el fondo en el mes", _fmt(fr_["usos"])])
-        fdata.append(["Aportes pendientes de cobro (no disponibles)", _fmt(fr_.get("pendiente_cobro", 0))])
         if fr_.get("compromisos"):
             fdata.append(["Compromisos aprobados sin pagar", _fmt(fr_["compromisos"])])
         ft = Table(fdata, colWidths=[7.4*cm, 3.4*cm])
@@ -736,11 +708,6 @@ def generar_pdf_resumen_edificio(liquidacion_rows: list, gastos: list, config: d
         story.append(Paragraph("  |  ".join(res_line1), res_footer_style))
     if res_line2:
         story.append(Paragraph("  |  ".join(res_line2), res_footer_style))
-
-    story.append(Paragraph(
-        f"Generado el {_fecha_generacion(config)}",
-        st("ts", fontSize=7, fontName="Helvetica", alignment=TA_RIGHT,
-           textColor=colors.HexColor("#888888"))))
 
     doc.build(story)
     return buffer.getvalue()

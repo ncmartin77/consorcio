@@ -1968,9 +1968,6 @@ def get_resumen_caja_periodo(periodo: str) -> dict:
     saldo_final, _, _ = get_saldo_caja(hasta_fecha=ultimo.strftime("%Y-%m-%d"))
     inicio = (get_config().get("saldo_inicial_caja_fecha") or "").strip()
     conds, params = ["consorcio_id=%s", "fecha >= %s", "fecha <= %s"], [_cid(), primero, ultimo]
-    if inicio:
-        conds.append("fecha >= %s")
-        params.append(inicio)
     row = _fetchone(f"""
         SELECT
           COALESCE(SUM(CASE WHEN tipo='ENTRADA' AND categoria='Expensas' THEN importe END),0) AS ing_expensas,
