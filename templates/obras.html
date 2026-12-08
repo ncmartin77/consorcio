@@ -12,6 +12,9 @@
     {{ obra.descripcion }}
   </h4>
   <div class="d-flex gap-2">
+    <a href="{{ url_for('resumen_obra_pdf', obra_id=obra.id) }}" class="btn btn-outline-danger btn-sm" target="_blank">
+      <i class="bi bi-file-earmark-pdf"></i> Resumen PDF
+    </a>
     <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modalEditarObra">
       <i class="bi bi-pencil"></i> Editar
     </button>
@@ -222,9 +225,14 @@
     <div class="card shadow-sm h-100">
       <div class="card-header d-flex justify-content-between align-items-center">
         <span><i class="bi bi-calendar2-week"></i> Plan de pago</span>
-        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalCuota">
-          <i class="bi bi-plus"></i> Agregar cuota
-        </button>
+        <div class="d-flex gap-2">
+          <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPlanCuotas">
+            <i class="bi bi-magic"></i> Plan automático
+          </button>
+          <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalCuota">
+            <i class="bi bi-plus"></i> Agregar cuota
+          </button>
+        </div>
       </div>
       <div class="card-body p-0">
         {% if obra.cuotas %}
@@ -306,6 +314,164 @@
     </div>
   </div>
 
+  {# ── Facturas al proveedor ── #}
+  <div class="col-12">
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-receipt"></i> Facturas al proveedor</span>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalFacturaObra">
+          <i class="bi bi-plus"></i> Registrar factura
+        </button>
+      </div>
+      <div class="card-body p-0">
+        {% if obra.facturas_proveedor %}
+        <table class="table table-hover mb-0 small">
+          <thead class="table-light">
+            <tr>
+              <th>Fecha</th>
+              <th>N° Factura</th>
+              <th>Proveedor</th>
+              <th>Descripción</th>
+              <th class="text-end">Importe</th>
+              <th class="text-center">Estado</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in obra.facturas_proveedor %}
+            <tr class="{% if f.estado == 'PAGADA' %}table-success{% endif %}">
+              <td>{{ f.fecha | fecha_ar if f.fecha else '—' }}</td>
+              <td>{{ f.numero_factura or '—' }}</td>
+              <td>{{ f.proveedor_nombre }}</td>
+              <td>{{ f.descripcion }}</td>
+              <td class="text-end fw-semibold">$ {{ "%.2f"|format(f.importe)|replace(".",",") }}</td>
+              <td class="text-center">
+                {% if f.estado == 'PAGADA' %}
+                  <span class="badge bg-success">Pagada</span>
+                {% else %}
+                  <span class="badge bg-warning text-dark">Pendiente</span>
+                {% endif %}
+              </td>
+              <td>
+                <a href="{{ url_for('facturas') }}?id={{ f.id }}" class="btn btn-sm btn-outline-secondary" title="Ver en Facturas">
+                  <i class="bi bi-box-arrow-up-right"></i>
+                </a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot class="table-light fw-bold">
+            <tr>
+              <td colspan="4">TOTAL</td>
+              <td class="text-end">$ {{ "%.2f"|format(obra.facturas_proveedor|sum(attribute='importe'))|replace(".",",") }}</td>
+              <td colspan="2"></td>
+            </tr>
+          </tfoot>
+        </table>
+        {% else %}
+        <p class="text-muted text-center py-3 small">Sin facturas registradas. Registrá los pagos al proveedor acá.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+</div>
+
+{# ── Modal Plan de Cuotas ── #}
+<div class="modal fade" id="modalPlanCuotas" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('crear_plan_cuotas', obra_id=obra.id) }}">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-magic"></i> Plan automático de cuotas</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          {% if obra.importe_total %}
+          <div class="alert alert-info small">
+            <b>Total de la obra: $ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</b><br>
+            El sistema creará las cuotas automáticamente. Las cuotas ya distribuidas entre las UF no pueden modificarse.
+          </div>
+          {% else %}
+          <div class="alert alert-warning small">
+            La obra no tiene importe total definido. Editala primero para fijar el monto.
+          </div>
+          {% endif %}
+          <div class="mb-3">
+            <label class="form-label">Anticipo (Cuota 0) — % del total</label>
+            <div class="input-group">
+              <input type="number" class="form-control" name="anticipo_pct" id="anticipoPct"
+                     min="0" max="99" step="1" value="30"
+                     oninput="calcPlan()">
+              <span class="input-group-text">%</span>
+            </div>
+            <div class="form-text" id="anticipoMonto">—</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">N° de cuotas del saldo restante</label>
+            <input type="number" class="form-control" name="n_cuotas" id="nCuotas"
+                   min="1" max="60" value="3"
+                   oninput="calcPlan()">
+            <div class="form-text" id="cuotaMonto">—</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-success" {% if not obra.importe_total %}disabled{% endif %}>
+            <i class="bi bi-check-circle"></i> Crear plan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{# ── Modal Registrar Factura Proveedor ── #}
+<div class="modal fade" id="modalFacturaObra" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('add_factura_obra', obra_id=obra.id) }}">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-receipt"></i> Registrar factura del proveedor</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-6">
+              <label class="form-label">Fecha *</label>
+              <input type="date" class="form-control" name="fecha" value="{{ hoy_sistema[:10] }}" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label">N° de factura</label>
+              <input type="text" class="form-control" name="numero_factura" placeholder="ej: A-0001-00000123">
+            </div>
+          </div>
+          <div class="mt-3">
+            <label class="form-label">Proveedor</label>
+            <select class="form-select" name="proveedor_id">
+              <option value="">— Nombre libre —</option>
+              {% for p in proveedores %}
+              <option value="{{ p.id }}" {% if obra.proveedor_id == p.id %}selected{% endif %}>{{ p.nombre }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mt-3">
+            <label class="form-label">Descripción / concepto *</label>
+            <input type="text" class="form-control" name="descripcion"
+                   value="{{ obra.descripcion }}" required>
+          </div>
+          <div class="mt-3">
+            <label class="form-label">Importe *</label>
+            <input type="number" class="form-control" name="importe" step="0.01" min="0.01" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Registrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </div>
 
 {# ── Modal Editar Obra ── #}
@@ -871,9 +1037,21 @@ function abrirCotizTarea(btn) {
     `).join('');
   }
 }
+const _obraTotal = {{ obra.importe_total or 0 }};
+function calcPlan() {
+  const pct = parseFloat(document.getElementById('anticipoPct').value) || 0;
+  const n   = parseInt(document.getElementById('nCuotas').value) || 1;
+  const ant = Math.round(_obraTotal * pct / 100 * 100) / 100;
+  const resto = Math.round((_obraTotal - ant) * 100) / 100;
+  const porcuota = n > 0 ? Math.round(resto / n * 100) / 100 : 0;
+  const fmt = v => '$ ' + v.toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
+  document.getElementById('anticipoMonto').textContent = pct > 0 ? `Anticipo: ${fmt(ant)}` : 'Sin anticipo';
+  document.getElementById('cuotaMonto').textContent = `${n} cuota${n!=1?'s':''} de ${fmt(porcuota)} (saldo: ${fmt(resto)})`;
+}
 document.addEventListener('DOMContentLoaded', function() {
   var el = document.getElementById('editProvTipo');
   if (el) toggleEditProv(el.value);
+  calcPlan();
 });
 </script>
 

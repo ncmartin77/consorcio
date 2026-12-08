@@ -2340,6 +2340,77 @@ def update_tarea_obra(obra_id, tarea_id):
     return redirect(url_for("detalle_obra", obra_id=obra_id))
 
 
+@app.route("/obras/<int:obra_id>/cuotas/plan", methods=["POST"])
+def crear_plan_cuotas(obra_id):
+    _authenticate()
+    try:
+        n = int(request.form.get("n_cuotas", "0"))
+        pct = float(request.form.get("anticipo_pct", "0").replace(",", "."))
+    except (ValueError, TypeError):
+        flash("Parámetros inválidos.", "danger")
+        return redirect(url_for("detalle_obra", obra_id=obra_id))
+    if n < 1 or n > 60:
+        flash("El número de cuotas debe estar entre 1 y 60.", "danger")
+        return redirect(url_for("detalle_obra", obra_id=obra_id))
+    if pct < 0 or pct >= 100:
+        flash("El anticipo debe ser entre 0% y 99%.", "danger")
+        return redirect(url_for("detalle_obra", obra_id=obra_id))
+    try:
+        db.set_contexto_auditoria(session.get("usuario_email", ""), "Crear plan de cuotas de obra")
+        creadas = db.crear_plan_cuotas_obra(obra_id, pct, n)
+        flash(f"Plan creado: {creadas} cuota{'s' if creadas != 1 else ''}.", "success")
+    except ValueError as e:
+        flash(str(e), "danger")
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/facturas/add", methods=["POST"])
+def add_factura_obra(obra_id):
+    _authenticate()
+    importe = request.form.get("importe", "0").strip().replace(",", ".")
+    prov_id = request.form.get("proveedor_id", "").strip()
+    prov = db.get_proveedor(prov_id) if prov_id else None
+    data = {
+        "fecha": request.form.get("fecha", ""),
+        "proveedor_id": prov_id,
+        "proveedor_nombre": prov["nombre"] if prov else request.form.get("proveedor_nombre", "").strip(),
+        "descripcion": request.form.get("descripcion", "").strip(),
+        "importe": _importe(importe, cero=False),
+        "estado": "PENDIENTE",
+        "fecha_pago": None,
+        "categoria": "OBRAS",
+        "numero_factura": request.form.get("numero_factura", "").strip(),
+        "extraordinario": 1,
+        "obra_id": obra_id,
+    }
+    if data["importe"] is None:
+        flash("El importe debe ser un número mayor a cero.", "danger")
+        return redirect(url_for("detalle_obra", obra_id=obra_id))
+    if not data["descripcion"] or not data["fecha"]:
+        flash("Fecha y descripción son obligatorias.", "danger")
+        return redirect(url_for("detalle_obra", obra_id=obra_id))
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Registrar factura de proveedor de obra")
+    db.save_factura(data)
+    flash("Factura registrada y vinculada a la obra.", "success")
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/resumen.pdf")
+def resumen_obra_pdf(obra_id):
+    _authenticate()
+    from pdf_gen import generar_pdf_resumen_obra
+    obra = db.get_obra(obra_id)
+    if not obra:
+        abort(404)
+    cfg = db.get_config()
+    _logo = db.get_logo()
+    logo_bytes = base64.b64decode(_logo["b64"]) if _logo else None
+    pdf_bytes = generar_pdf_resumen_obra(obra, cfg, logo_bytes=logo_bytes)
+    nombre = f"resumen_obra_{obra_id}.pdf"
+    return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf",
+                     as_attachment=False, download_name=nombre)
+
+
 # ---------------------------------------------------------------------------
 # ESTADO DE CUENTA
 # ---------------------------------------------------------------------------

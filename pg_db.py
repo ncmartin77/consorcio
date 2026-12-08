@@ -1549,6 +1549,7 @@ def _fac_dict(r) -> dict:
         "archivo_pdf": r["archivo_pdf"] or "",
         "observacion": r.get("observacion") or "",
         "gasto_observacion": r.get("gasto_observacion") or "",
+        "obra_id": r.get("obra_id"),
     }
 
 
@@ -1585,6 +1586,13 @@ def get_factura_by_id(fid) -> dict | None:
     return _fac_dict(row) if row else None
 
 
+def get_facturas_obra(obra_id: int) -> list:
+    rows = _fetchall(
+        "SELECT * FROM facturas WHERE obra_id=%s AND consorcio_id=%s ORDER BY fecha DESC, id DESC",
+        (obra_id, _cid()))
+    return [_fac_dict(r) for r in rows]
+
+
 def save_factura(data: dict) -> int:
     def _pd(v):
         if not v:
@@ -1600,6 +1608,8 @@ def save_factura(data: dict) -> int:
     fecha_pago = _pd(data.get("fecha_pago"))
     ext = bool(data.get("extraordinario"))
     fid = data.get("id")
+    obra_id = data.get("obra_id")
+    obra_id = int(obra_id) if obra_id else None
 
     _VALS = (
         fecha, (str(data.get("proveedor_id") or "").strip() or None),  # "" (sin proveedor) → NULL
@@ -1612,6 +1622,7 @@ def save_factura(data: dict) -> int:
         data.get("numero_factura", "") or "",
         ext,
         data.get("archivo_pdf", "") or "",
+        obra_id,
     )
 
     if fid:
@@ -1619,7 +1630,7 @@ def save_factura(data: dict) -> int:
             UPDATE facturas SET
                 fecha=%s, proveedor_id=%s, proveedor_nombre=%s, descripcion=%s,
                 importe=%s, estado=%s, fecha_pago=%s, categoria=%s,
-                numero_factura=%s, extraordinario=%s, archivo_pdf=%s
+                numero_factura=%s, extraordinario=%s, archivo_pdf=%s, obra_id=%s
             WHERE id=%s AND consorcio_id=%s
         """, _VALS + (fid, _cid()))
         return int(fid)
@@ -1627,8 +1638,8 @@ def save_factura(data: dict) -> int:
     new_id = _insert_returning("""
         INSERT INTO facturas
             (consorcio_id, fecha, proveedor_id, proveedor_nombre, descripcion,
-             importe, estado, fecha_pago, categoria, numero_factura, extraordinario, archivo_pdf)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+             importe, estado, fecha_pago, categoria, numero_factura, extraordinario, archivo_pdf, obra_id)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
     """, (_cid(),) + _VALS)
 
     # Factura emitida desde un gasto ya cargado (Gastos Mensuales): se vincula a ese gasto.
@@ -3278,6 +3289,9 @@ def ensure_obras():
         );
         CREATE INDEX IF NOT EXISTS cobros_ext_uf_cuota ON cobros_ext_uf (cuota_obra_id)
     """)
+    # v11.22: factura del proveedor vinculada a la obra
+    _ensure_columna("facturas.obra_id",
+        "ALTER TABLE facturas ADD COLUMN IF NOT EXISTS obra_id INTEGER REFERENCES obras(id) ON DELETE SET NULL")
 
 
 # ── Obras CRUD ────────────────────────────────────────────────────────────────
@@ -3332,6 +3346,7 @@ def get_obra(obra_id: int) -> dict | None:
     obra["tareas"] = get_tareas_obra(obra_id)
     for t in obra["tareas"]:
         t["cotizaciones"] = get_presupuestos_obra(obra_id, tarea_id=t["id"])
+    obra["facturas_proveedor"] = get_facturas_obra(obra_id)
     return obra
 
 
@@ -3554,6 +3569,40 @@ def cobrar_cuota_obra(cuota_id: int, periodo: str, obra_descripcion: str) -> int
 def delete_cuota_obra(cuota_id: int):
     _exec("DELETE FROM cuotas_obra WHERE id=%s AND consorcio_id=%s AND gasto_id IS NULL AND (distribuida IS NULL OR distribuida = FALSE)",
           (cuota_id, _cid()))
+
+
+def crear_plan_cuotas_obra(obra_id: int, anticipo_pct: float, n_cuotas: int) -> int:
+    """Elimina cuotas no distribuidas y crea el plan: cuota 0 (Anticipo) + N cuotas iguales.
+    Devuelve número de cuotas creadas. Falla si hay cuotas ya distribuidas."""
+    obra = _fetchone("SELECT importe_total FROM obras WHERE id=%s AND consorcio_id=%s", (obra_id, _cid()))
+    if not obra or not obra.get("importe_total"):
+        raise ValueError("La obra no tiene importe total definido")
+    ya_dist = (_fetchone(
+        "SELECT COUNT(*) AS n FROM cuotas_obra WHERE obra_id=%s AND consorcio_id=%s AND distribuida=TRUE",
+        (obra_id, _cid())) or {}).get("n", 0)
+    if ya_dist:
+        raise ValueError("Existen cuotas ya distribuidas entre las UF. No se puede rehacer el plan.")
+    _exec("DELETE FROM cuotas_obra WHERE obra_id=%s AND consorcio_id=%s",
+          (obra_id, _cid()))
+    total = float(obra["importe_total"])
+    anticipo = round(total * anticipo_pct / 100, 2) if anticipo_pct > 0 else 0.0
+    resto = round(total - anticipo, 2)
+    creadas = 0
+    if anticipo > 0:
+        _exec("""INSERT INTO cuotas_obra (consorcio_id, obra_id, numero, descripcion_cuota, monto, financiacion)
+                 VALUES (%s,%s,0,'Anticipo',%s,'EXPENSAS')""", (_cid(), obra_id, anticipo))
+        creadas += 1
+    if n_cuotas > 0:
+        acumulado = 0.0
+        por_cuota = round(resto / n_cuotas, 2)
+        for i in range(1, n_cuotas + 1):
+            monto = round(resto - acumulado, 2) if i == n_cuotas else por_cuota
+            _exec("""INSERT INTO cuotas_obra (consorcio_id, obra_id, numero, descripcion_cuota, monto, financiacion)
+                     VALUES (%s,%s,%s,%s,%s,'EXPENSAS')""",
+                  (_cid(), obra_id, i, f"Cuota {i}", monto))
+            acumulado += monto
+            creadas += 1
+    return creadas
 
 
 # ── Cobros extraordinarios por UF ─────────────────────────────────────────────

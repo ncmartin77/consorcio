@@ -14,7 +14,7 @@
 | **Deploy** | https://consorcio-soo4.onrender.com (Render.com free tier, auto-deploy desde master) |
 | **Directorio local** | `/home/norberto/consorcio` (PC original) · `/home/20258944020/consorcio` (PC del Senado, git nativo de Linux) |
 | **Git en WSL** | `"/mnt/c/Program Files/Git/bin/git.exe"` (siempre con ruta completa) |
-| **Version actual** | `11.20-0812` (en `version.txt`) |
+| **Version actual** | `11.22-0812` (en `version.txt`) |
 | **Supabase Project ID** | `eboskmenitazzwfobwkiq` (region: ca-central-1) |
 | **MCP Supabase config** | `~/.mcp.json` (token `sb_secret_*` en `headers.Authorization`) |
 | **Consorcio activo en DB** | `consorcio_id = '28693516'` |
@@ -95,7 +95,7 @@
 
 ## >>> DONDE QUEDAMOS (08/12/2026) — leer primero <<<
 
-**Produccion (Render, rama `master`)**: **v11.20-0812** — ver estado de deploy en Render.
+**Produccion (Render, rama `master`)**: **v11.22-0812** — ver estado de deploy en Render.
 
 **Estado del master (todo mergeado y en produccion):**
 - v10.0–v10.4: lineamientos juridicos, all OK.
@@ -109,13 +109,16 @@
 - v11.17: PDF resumen — fix ingresos $0 (doble filtro fecha en `get_resumen_caja_periodo`); quito columna Pagado de tabla UF; elimino cuadro inferior (TOTAL/A COBRAR/COBRADO/PENDIENTE); "Total a repartir entre UF"; quito fila "Aportes pendientes de cobro" del cuadro Fondo; elimino timestamp del pie de PDFs.
 - v11.18: Modulo Obras extendido — tabla `tareas_obra` (PENDIENTE/EN_CURSO/FINALIZADA, inline dropdown); proveedor vinculado (FK existente, nombre libre, o crear nuevo inline via `_resolve_obra_proveedor`); `tipo_costo` (Mano de obra/Materiales/Ambos); `fecha_adjudicacion`, `fecha_inicio`, `fecha_fin`; `tasa_mora_especial` en obras y gastos; `obras.html` reescrito con todas las secciones.
 - v11.19: Presupuestos multi-proveedor — `presupuestos_obra.proveedor_id` y `tipo_costo` por cotizacion; adjudicacion toggle (no exclusiva); selector proveedor en modal.
-- v11.20: Cotizaciones por tarea — `presupuestos_obra.tarea_id` FK; `get_presupuestos_obra(obra_id, tarea_id=None)` (NULL = nivel obra); adjudicacion de tarea actualiza `tareas_obra.proveedor/importe` y recalcula `obras.importe_total`; tabla tareas con columnas proveedor/importe/boton cotizaciones; modal `#modalCotizTarea` JS-driven; balance de cuotas en modal cuota (total/definido/pendiente + boton autocompletar).
-- Pruebas: 16 pruebas OK (base local). **v11.2–v11.20 sin pruebas registradas contra consorcio-tst.**
+- v11.20: Cotizaciones por tarea — `presupuestos_obra.tarea_id` FK; adjudicacion de tarea actualiza `tareas_obra.proveedor/importe`; modal `#modalCotizTarea`; balance de cuotas en modal cuota.
+- v11.21: Expensas extraordinarias separadas de liquidacion ordinaria — tabla `cobros_ext_uf`; `cuotas_obra.distribuida`; `distribuir_cuota_obra()`; pago/anulacion individual por UF con impacto en Caja Diaria; modal `#modalCobrosCuota`.
+- v11.22: Plan automatico de cuotas (`crear_plan_cuotas_obra`: anticipo % + N cuotas iguales); `facturas.obra_id` FK para vincular facturas del proveedor a la obra; `generar_boleta_cobro_ext()` rediseniada al estilo recibo ordinario; `generar_pdf_resumen_obra()` A4 landscape con tabla por cuota, tabla por UF y balance.
+- Pruebas: 16 pruebas OK (base local). **v11.2–v11.22 sin pruebas registradas contra consorcio-tst.**
 - `feat/plataforma`: rama separada, NO es el sistema actual.
 
 **Pendientes:**
-- Pruebas del modulo Obras y de v11.2–v11.18 contra `consorcio-tst`.
+- Pruebas del modulo Obras (distribucion, cobro, PDF boleta, resumen) contra `consorcio-tst`.
 - Documento juridico punto 6 (asambleas, ascensores, libros, bancos, privacidad) — no empezado.
+- Badge "Exp. Ext." en la lista de Facturas para facturas con `obra_id` seteado (mencionado en el plan v11.22, no confirmado como implementado).
 - Ramas ya incluidas en master, se pueden borrar: `feat/storage-v10`, `feat/borrar-archivos` (worktree `~/consorcio-v10` en la PC del Senado), `feat/lineamientos-v10`, `migracion`. `main` es la version vieja (Excel), sin uso.
 - Ramas con trabajo propio sin unir: `supabase-storage` (1 commit local sin subir en la PC del Senado) y `feat/docker-flask` (solo local en la PC del Senado, sin remoto). Decidir si se suben o se descartan.
 

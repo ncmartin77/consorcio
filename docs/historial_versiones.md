@@ -336,6 +336,31 @@ Hasta la v3.x, el Fondo de Reserva se sumaba junto con los gastos ordinarios en 
 
 ### v11.x — Módulo Obras completo
 
+##### v11.22-0812 — Plan automático de cuotas, factura vinculada al proveedor, PDFs de expensas extraordinarias
+
+**Lanzamiento:** 8 de diciembre
+
+- **Plan automático de cuotas:** `crear_plan_cuotas_obra(obra_id, anticipo_pct, n_cuotas)` genera en un paso la cuota 0 (Anticipo, si anticipo_pct > 0) y N cuotas iguales del resto (corrección de redondeo en la última). Bloquea si ya existen cuotas distribuidas. Modal `#modalPlanCuotas` con vista previa en tiempo real (`calcPlan()`).
+- **Factura vinculada a la obra:** `facturas.obra_id` FK (nueva columna vía `_ensure_columna`). `get_facturas_obra(obra_id)` carga las facturas del proveedor vinculadas. `add_factura_obra` route: registra la factura con `extraordinario=1`, `categoria='OBRAS'`, `obra_id`. Sección "Facturas al proveedor" en el detalle de la obra. `_fac_dict` y `save_factura` actualizados para manejar `obra_id`.
+- **Boleta UF (rediseño):** `generar_boleta_cobro_ext()` reescrita para coincidir en formato con `generar_recibo_pago()`: encabezado azul `EXP. EXT. PERÍODO | UFN°X`, tabla resumen, TOTAL en ámbar con rojo, fila ABONADO si ya pagó, pie con datos del administrador.
+- **Resumen PDF landscape:** `generar_pdf_resumen_obra()` — A4 horizontal; tabla de info de la obra; tabla del plan de cuotas (monto, período, cobrado/pendiente por UF); tabla dinámica por UF con columnas por cuota; tabla de facturas al proveedor; bloque de balance (cobrado UF / pagado proveedor / saldo).
+- **UI:** botón "Resumen PDF" en el encabezado de la obra; botón "Plan automático" en la cabecera del plan; botón "Registrar factura" en la sección de facturas.
+
+---
+
+##### v11.21-0812 — Distribución por UF y cobro individual de expensas extraordinarias
+
+**Lanzamiento:** 8 de diciembre
+
+- **Flujo separado de la liquidación ordinaria:** las cuotas de obras no generan gastos mensuales ni entran en la liquidación regular. Los pagos impactan directamente en Caja Diaria.
+- **Tabla `cobros_ext_uf`:** registro por UF × cuota (`consorcio_id`, `cuota_obra_id`, `obra_id`, `unidad`, `monto`, `estado` PENDIENTE/PAGADO, `periodo`, `fecha_pago`, `caja_id`).
+- **`cuotas_obra.distribuida`:** flag BOOLEAN; reemplaza `gasto_id` como indicador de "cobrada" (retrocompat: `cobrada = distribuida OR gasto_id IS NOT NULL`).
+- **`distribuir_cuota_obra(cuota_id, periodo)`:** crea los registros en `cobros_ext_uf` distribuidos entre UF activas según porcentaje EXPENSAS, con corrección de redondeo en la última unidad.
+- **`registrar_pago_cobro_ext` / `anular_pago_cobro_ext`:** pago crea entrada en Caja (`categoria='Expensas'`), marca PAGADO; anulación elimina la entrada de Caja y vuelve a PENDIENTE (respeta `caja_mes_bloqueado`).
+- **UI:** botón "Ver cobros" (si distribuida) o "Distribuir" + tacho (si no); badge `X/N cobradas`; modal `#modalCobrosCuota` con tabla por UF (propietario, monto, estado, fecha, botones Pagar/Anular/PDF).
+
+---
+
 ##### v11.20-0812 — Cotizaciones por tarea, adjudicación por tarea, balance de cuotas
 
 **Lanzamiento:** 8 de diciembre
