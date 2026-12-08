@@ -180,9 +180,14 @@ erDiagram
     unidades ||..o{ gastos_extra : "cargo extra"
     unidades ||..o{ libres_deuda : certificado
     proveedores ||..o{ facturas : emite
+    proveedores ||..o{ obras : proveedor_id
     facturas |o..o| gastos : "gastos.factura_id"
     facturas |o..o{ caja : "caja.factura_id (pago)"
     pedidos ||--o{ presupuestos : cotizaciones
+    obras ||--o{ presupuestos_obra : cotizaciones
+    obras ||--o{ cuotas_obra : cuotas
+    obras ||--o{ tareas_obra : tareas
+    cuotas_obra |o..o| gastos : "cobra_cuota genera gasto"
     gastos }o..|| liquidaciones_estado : "se cobran en el período siguiente"
     tasas_mora ||..o{ liquidaciones : "tasa vigente al cerrar"
 
@@ -209,6 +214,48 @@ erDiagram
         text respaldo "acta o autorización (v10)"
         text observacion "nota de pago (v11.8); se pre-carga en el modal de pago"
         int factura_id
+        numeric tasa_mora_especial "mora especial de la obra (v11.18)"
+    }
+    obras {
+        int id PK
+        text descripcion
+        date fecha
+        varchar estado "PRESUPUESTANDO ADJUDICADA EN_EJECUCION TERMINADA"
+        int proveedor_id FK "v11.18"
+        text proveedor_nombre "si no hay FK"
+        varchar tipo_costo "MANO_DE_OBRA MATERIALES AMBOS (v11.18)"
+        numeric importe_total
+        varchar financiacion "EXPENSAS FONDO_RESERVA"
+        date fecha_adjudicacion "v11.18"
+        date fecha_inicio "v11.18"
+        date fecha_fin "v11.18"
+        numeric tasa_mora_especial "v11.18"
+        text notas_asamblea
+        text notas
+    }
+    tareas_obra {
+        int id PK
+        int obra_id FK
+        text descripcion
+        varchar estado "PENDIENTE EN_CURSO FINALIZADA"
+        int orden
+    }
+    cuotas_obra {
+        int id PK
+        int obra_id FK
+        int numero
+        numeric importe
+        varchar financiacion
+        bool cobrada
+        char periodo_cobrado
+    }
+    presupuestos_obra {
+        int id PK
+        int obra_id FK
+        int proveedor_id FK
+        numeric importe
+        bool elegido
+        text notas
     }
     liquidaciones {
         int id PK
@@ -289,8 +336,9 @@ erDiagram
 ```
 
 Otras tablas: `gastos_recurrentes`, `gastos_extra`, `notas_periodo`, `libres_deuda`, `tareas`, `checkpoints`,
-`pedidos` / `presupuestos`. La configuración del consorcio (datos del edificio, administración, apertura,
-saldo inicial del fondo, fecha del sistema, etc.) está en `config` como pares clave/valor.
+`pedidos` / `presupuestos` (pedidos simples de cotización, anteriores al módulo Obras). La configuración del
+consorcio (datos del edificio, administración, apertura, saldo inicial del fondo, fecha del sistema, etc.)
+está en `config` como pares clave/valor.
 
 ---
 

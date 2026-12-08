@@ -3,7 +3,7 @@
 **Proyecto:** App Flask + PostgreSQL (Supabase) para administración de consorcios  
 **Repositorio:** github.com/ncmartin77/consorcio  
 **Deploy:** Render.com  
-**Versión actual:** 11.4-1711
+**Versión actual:** 11.18-0812
 
 ---
 
@@ -335,6 +335,41 @@ Hasta la v3.x, el Fondo de Reserva se sumaba junto con los gastos ordinarios en 
 ---
 
 ### v10.x — Lineamientos jurídicos (Paraná, Entre Ríos)
+
+##### v11.18-0812 — Módulo Obras extendido: tareas, proveedor vinculado, tipo de costo, fechas y mora especial
+
+**Lanzamiento:** 8 de diciembre
+
+- **Tareas por obra:** tabla `tareas_obra` (descripcion, estado PENDIENTE/EN_CURSO/FINALIZADA, orden). Se agregan, eliminan y cambian de estado desde el detalle de la obra sin modal; estado cambia con un dropdown inline. La lista de obras muestra el progreso `X/Y tareas finalizadas`.
+- **Proveedor vinculado:** tres modos de selección: (a) proveedor ya registrado (FK a `proveedores`), (b) solo nombre sin registro y (c) nuevo proveedor creado en el mismo formulario. El helper `_resolve_obra_proveedor` centraliza la lógica en `app.py`.
+- **Tipo de costo:** campo `tipo_costo` (Mano de obra / Materiales / Ambos), visible como badge en la lista y en el detalle.
+- **Tres fechas nuevas:** `fecha_adjudicacion`, `fecha_inicio`, `fecha_fin`.
+- **Tasa de mora especial:** `obras.tasa_mora_especial` y `gastos.tasa_mora_especial`. Se setea al crear/editar la obra y se propaga a los gastos que genera `cobrar_cuota_obra`. El modal de cobro avisa si hay una tasa especial.
+- **Schema:** `_ensure_columna` en `ensure_obras()` para los 7 campos nuevos de `obras` y la tabla `tareas_obra`. `gastos.tasa_mora_especial` en `ensure_factura_vinculos`.
+
+---
+
+#### v11.17-0812 — PDF resumen: correcciones de presentación y fix de ingresos
+
+**Lanzamiento:** 8 de diciembre
+
+- **Fix: "Ingresos por pagos de expensas" mostraba $0.** Causa: `get_resumen_caja_periodo` tenía un bloque `if inicio:` duplicado que añadía `fecha >= saldo_inicial_caja_fecha` al query ya acotado por `fecha >= primero`, excluyendo todos los registros cuando esa config estaba seteada. Se eliminó el bloque duplicado.
+- **Columna "Pagado" quitada** de la tabla de UF del PDF resumen. Anchos redistribuidos para mantener 27,2 cm.
+- **Cuadro inferior eliminado** (TOTAL GASTOS / A COBRAR / COBRADO / PENDIENTE).
+- **Renombrado:** "Total a repartir" → "Total a repartir entre UF".
+- **Quitada** la fila "Aportes pendientes de cobro (no disponibles)" del cuadro Fondo de Reserva.
+- **Timestamp eliminado** del pie de los PDF de liquidación y de resumen ("Generado el DD/MM/AAAA a las HH:MM").
+
+---
+
+### v11.16-0812 — CUIT del consorcio y módulo de Documentación
+
+**Lanzamiento:** 8 de diciembre
+
+- **Feature 1:** Campo CUIT del Consorcio en Configuración (Datos del Edificio), guardado en config como `consorcio_cuit`.
+- **Feature 2:** Módulo Documentación del Consorcio en Configuración: tabla `documentos` en PostgreSQL, subida de PDF/imágenes (conversión automática a PDF con Pillow), visualización y descarga inline, eliminación con borrado en Storage. Rutas: `upload_documento`, `ver_documento`, `delete_documento`.
+
+---
 
 #### v11.4-1711 — Memoria de sesión al día
 

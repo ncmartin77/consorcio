@@ -1,7 +1,7 @@
 # Manual de Usuario — Sistema de Gestión de Consorcio
 
-**Versión del sistema:** 10.0
-**Última actualización:** 9 de noviembre de 2026
+**Versión del sistema:** 11.18
+**Última actualización:** 8 de diciembre de 2026
 
 > Este manual también se ve dentro del sistema: menú **Más → Ayuda y manual**.
 > En cualquier pantalla, con **Shift + mouse** sobre el menú o un botón aparece una explicación corta.
@@ -166,7 +166,47 @@ Una factura está **Pendiente** o **Pagada**.
 Directorio con CUIT, contacto y categoría. Si asociás un proveedor a un gasto recurrente, al elegirlo en una
 factura se completa el concepto.
 
-### 6.3 Presupuestos
+### 6.3 Obras / Expensas Extraordinarias
+
+**Proveedores → Obras.** Permite gestionar arreglos importantes del edificio de punta a punta.
+
+#### Crear una obra
+
+Al crear o editar una obra podés cargar:
+
+| Campo | Descripción |
+|---|---|
+| Descripción | Nombre del trabajo |
+| Estado | Presupuestando → Adjudicada → En ejecución → Terminada |
+| Proveedor | Elegís uno de los registrados, solo escribís el nombre, o creás uno nuevo en el momento |
+| Tipo de costo | Mano de obra / Materiales / Ambos |
+| Fechas | Adjudicación, Inicio, Finalización estimada |
+| Importe total | Presupuesto acordado |
+| Financiación | Expensas extraordinarias o Fondo de Reserva |
+| **Tasa de mora especial** | Si la mora de esta obra es distinta a la general, se carga acá y queda asociada al gasto |
+| Notas de asamblea | Acta o resolución que respalda la obra |
+
+#### Presupuestos
+
+Podés cargar hasta 3 cotizaciones de distintos proveedores con importe y notas. Al marcar una como elegida, el proveedor e importe de la obra se actualizan solos.
+
+#### Tareas
+
+Cada obra puede tener una o más tareas. Cada tarea tiene:
+- Descripción del trabajo
+- Estado: **Pendiente** / **En curso** / **Finalizada**
+
+El estado se cambia directamente desde la lista de tareas, sin abrir un modal. La tarjeta de la obra en la lista muestra cuántas tareas están finalizadas sobre el total.
+
+#### Plan de pago en cuotas
+
+Definís anticipo y cuotas, cada una con monto y financiación:
+- **Expensa extraordinaria:** se cobra a los propietarios como gasto EXTRAORDINARIO.
+- **Fondo de Reserva:** se descuenta del fondo como VARIABLE_FR (no se cobra).
+
+Al pulsar **Cobrar cuota** en la tabla de cuotas, el sistema crea el gasto en Gastos Mensuales del período elegido y recalcula la liquidación si está abierta.
+
+### 6.4 Presupuestos (pedidos simples)
 
 **Pedidos de presupuesto:** describís el trabajo, cargás las cotizaciones de cada proveedor y marcás la elegida.
 
@@ -202,8 +242,8 @@ Las dos cosas se pueden cargar solo mientras la liquidación está abierta.
 ### 7.4 PDF de la liquidación
 
 **Descargar PDF** genera la planilla horizontal del edificio con:
-- **Tabla por unidad:** liquidado y pago del mes anterior, deuda, interés, expensas, total, pagado y MONTO A PAGAR.
-- **Totales:** gastos, a cobrar, cobrado y pendiente, debajo de la tabla de unidades.
+- **Tabla por unidad:** liquidado y pago del mes anterior, deuda, interés (si corresponde), expensas, total y MONTO A PAGAR.
+- **Cuadro "Base de la expensa":** gastos ordinarios + aporte al Fondo de Reserva + extraordinarios = Total a repartir entre UF.
 - **Gastos:** ordinarios (con su frecuencia) y extraordinarios (con su respaldo), y la base de la expensa.
 - **Ingresos y egresos de Caja del mes.**
 - **Cuadro del Fondo de Reserva:** saldo efectivo, aporte del mes, aportes pendientes de cobro y compromisos.
