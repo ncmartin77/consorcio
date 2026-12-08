@@ -3321,6 +3321,16 @@ def _obra_row(r) -> dict:
     }
 
 
+def _recalc_obra(obra: dict) -> dict:
+    """Recalcula importe_total desde tareas contratadas y ajusta estado si corresponde."""
+    total = sum((t.get("importe") or 0) for t in obra.get("tareas", []))
+    obra["importe_total"] = total if total > 0 else None
+    # Si no hay ninguna tarea contratada pero la obra figura como ADJUDICADA, mostrarla como PRESUPUESTANDO
+    if not obra["importe_total"] and obra.get("estado") == "ADJUDICADA":
+        obra["estado"] = "PRESUPUESTANDO"
+    return obra
+
+
 def get_obras() -> list:
     rows = _fetchall(
         "SELECT * FROM obras WHERE consorcio_id=%s ORDER BY fecha DESC, id DESC",
@@ -3331,6 +3341,7 @@ def get_obras() -> list:
         obra["cuotas"] = get_cuotas_obra(obra["id"])
         obra["presupuestos"] = get_presupuestos_obra(obra["id"])
         obra["tareas"] = get_tareas_obra(obra["id"])
+        _recalc_obra(obra)
     return obras
 
 
@@ -3347,9 +3358,7 @@ def get_obra(obra_id: int) -> dict | None:
     for t in obra["tareas"]:
         t["cotizaciones"] = get_presupuestos_obra(obra_id, tarea_id=t["id"])
     obra["facturas_proveedor"] = get_facturas_obra(obra_id)
-    # importe_total siempre calculado desde las tareas contratadas (ignora valor manual en BD)
-    total_tareas = sum((t.get("importe") or 0) for t in obra["tareas"])
-    obra["importe_total"] = total_tareas if total_tareas > 0 else None
+    _recalc_obra(obra)
     return obra
 
 
