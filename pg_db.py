@@ -527,7 +527,7 @@ def get_gastos(periodo: str) -> list:
         "f.estado AS factura_estado, "
         f"COALESCE(g.naturaleza, {_SQL_NAT_DESDE_TIPO}) AS naturaleza, "
         f"COALESCE(g.habitualidad, {_SQL_HAB_DESDE_TIPO}) AS habitualidad, "
-        f"COALESCE(g.financiacion, {_SQL_FIN_DESDE_TIPO}) AS financiacion, g.respaldo, g.observacion "
+        f"COALESCE(g.financiacion, {_SQL_FIN_DESDE_TIPO}) AS financiacion, g.respaldo, g.observacion, g.tasa_mora_especial "
         "FROM gastos g "
         "LEFT JOIN facturas f ON f.id = g.factura_id AND f.consorcio_id = g.consorcio_id "
         "WHERE g.consorcio_id=%s AND g.periodo=%s ORDER BY g.id",
@@ -546,6 +546,7 @@ def get_gastos(periodo: str) -> list:
         "financiacion": r["financiacion"] or "",
         "respaldo": r["respaldo"] or "",
         "observacion": r["observacion"] or "",
+        "tasa_mora_especial": float(r["tasa_mora_especial"]) if r.get("tasa_mora_especial") else None,
     } for r in rows]
 
 
@@ -3217,6 +3218,32 @@ def ensure_obras():
             gasto_id         INTEGER
         )
     """)
+    # v11.18: campos extendidos para obras
+    _ensure_columna("obras.proveedor_id",
+        "ALTER TABLE obras ADD COLUMN IF NOT EXISTS proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL")
+    _ensure_columna("obras.tipo_costo",
+        "ALTER TABLE obras ADD COLUMN IF NOT EXISTS tipo_costo VARCHAR(20)")
+    _ensure_columna("obras.fecha_adjudicacion",
+        "ALTER TABLE obras ADD COLUMN IF NOT EXISTS fecha_adjudicacion DATE")
+    _ensure_columna("obras.fecha_inicio",
+        "ALTER TABLE obras ADD COLUMN IF NOT EXISTS fecha_inicio DATE")
+    _ensure_columna("obras.fecha_fin",
+        "ALTER TABLE obras ADD COLUMN IF NOT EXISTS fecha_fin DATE")
+    _ensure_columna("obras.tasa_mora_especial",
+        "ALTER TABLE obras ADD COLUMN IF NOT EXISTS tasa_mora_especial NUMERIC(8,4)")
+    _ensure_columna("tabla.tareas_obra", """
+        CREATE TABLE IF NOT EXISTS tareas_obra (
+            id               SERIAL PRIMARY KEY,
+            consorcio_id     TEXT NOT NULL REFERENCES consorcios(id) ON DELETE CASCADE,
+            obra_id          INTEGER NOT NULL REFERENCES obras(id) ON DELETE CASCADE,
+            descripcion      TEXT NOT NULL,
+            estado           VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+            orden            INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS tareas_obra_idx ON tareas_obra (obra_id, orden)
+    """)
+    _ensure_columna("gastos.tasa_mora_especial",
+        "ALTER TABLE gastos ADD COLUMN IF NOT EXISTS tasa_mora_especial NUMERIC(8,4)")
 
 
 # ── Obras CRUD ────────────────────────────────────────────────────────────────
@@ -3225,14 +3252,22 @@ _ESTADOS_OBRA = ("PRESUPUESTANDO", "ADJUDICADA", "EN_EJECUCION", "TERMINADA")
 
 
 def _obra_row(r) -> dict:
+    def _d(v):
+        return v.strftime("%Y-%m-%d") if v else ""
     return {
         "id": r["id"],
         "descripcion": r["descripcion"] or "",
-        "fecha": r["fecha"].strftime("%Y-%m-%d") if r["fecha"] else "",
+        "fecha": _d(r["fecha"]),
         "estado": r["estado"] or "PRESUPUESTANDO",
+        "proveedor_id": r.get("proveedor_id"),
         "proveedor_nombre": r["proveedor_nombre"] or "",
+        "tipo_costo": r.get("tipo_costo") or "",
         "importe_total": float(r["importe_total"]) if r["importe_total"] else None,
         "financiacion": r["financiacion"] or "EXPENSAS",
+        "fecha_adjudicacion": _d(r["fecha_adjudicacion"]) if r.get("fecha_adjudicacion") else "",
+        "fecha_inicio": _d(r["fecha_inicio"]) if r.get("fecha_inicio") else "",
+        "fecha_fin": _d(r["fecha_fin"]) if r.get("fecha_fin") else "",
+        "tasa_mora_especial": float(r["tasa_mora_especial"]) if r.get("tasa_mora_especial") else None,
         "notas_asamblea": r["notas_asamblea"] or "",
         "notas": r["notas"] or "",
     }
@@ -3247,6 +3282,7 @@ def get_obras() -> list:
     for obra in obras:
         obra["cuotas"] = get_cuotas_obra(obra["id"])
         obra["presupuestos"] = get_presupuestos_obra(obra["id"])
+        obra["tareas"] = get_tareas_obra(obra["id"])
     return obras
 
 
@@ -3257,18 +3293,20 @@ def get_obra(obra_id: int) -> dict | None:
     obra = _obra_row(r)
     obra["cuotas"] = get_cuotas_obra(obra_id)
     obra["presupuestos"] = get_presupuestos_obra(obra_id)
+    obra["tareas"] = get_tareas_obra(obra_id)
     return obra
 
 
 def save_obra(data: dict) -> int:
-    v = data.get("fecha")
-    if isinstance(v, str):
-        try:
-            fecha = datetime.strptime(v, "%Y-%m-%d").date()
-        except ValueError:
-            fecha = fecha_sistema()
-    else:
-        fecha = v or fecha_sistema()
+    def _parse_date(v):
+        if isinstance(v, str) and v.strip():
+            try:
+                return datetime.strptime(v.strip(), "%Y-%m-%d").date()
+            except ValueError:
+                pass
+        return v if not isinstance(v, str) else None
+
+    fecha = _parse_date(data.get("fecha")) or fecha_sistema()
     imp = data.get("importe_total")
     imp = float(imp) if imp not in (None, "", "0") else None
     estado = data.get("estado", "PRESUPUESTANDO")
@@ -3277,25 +3315,39 @@ def save_obra(data: dict) -> int:
     fin = data.get("financiacion", "EXPENSAS")
     if fin not in ("EXPENSAS", "FONDO_RESERVA", "MIXTO"):
         fin = "EXPENSAS"
+    tipo_costo = data.get("tipo_costo") or None
+    if tipo_costo not in (None, "MANO_DE_OBRA", "MATERIALES", "AMBOS"):
+        tipo_costo = None
+    prov_id = data.get("proveedor_id")
+    prov_id = int(prov_id) if prov_id else None
+    tasa = data.get("tasa_mora_especial")
+    tasa = float(tasa) if tasa not in (None, "", "0") else None
+    fa = _parse_date(data.get("fecha_adjudicacion"))
+    fi = _parse_date(data.get("fecha_inicio"))
+    ff = _parse_date(data.get("fecha_fin"))
     oid = data.get("id")
     if oid:
-        _exec("""UPDATE obras SET descripcion=%s, fecha=%s, estado=%s, proveedor_nombre=%s,
-                 importe_total=%s, financiacion=%s, notas_asamblea=%s, notas=%s
+        _exec("""UPDATE obras SET descripcion=%s, fecha=%s, estado=%s, proveedor_id=%s,
+                 proveedor_nombre=%s, tipo_costo=%s, importe_total=%s, financiacion=%s,
+                 fecha_adjudicacion=%s, fecha_inicio=%s, fecha_fin=%s, tasa_mora_especial=%s,
+                 notas_asamblea=%s, notas=%s
                  WHERE id=%s AND consorcio_id=%s""",
-              (data.get("descripcion", "").strip(), fecha, estado,
-               data.get("proveedor_nombre", "").strip() or None,
-               imp, fin,
+              (data.get("descripcion", "").strip(), fecha, estado, prov_id,
+               data.get("proveedor_nombre", "").strip() or None, tipo_costo,
+               imp, fin, fa, fi, ff, tasa,
                data.get("notas_asamblea", "").strip() or None,
                data.get("notas", "").strip() or None,
                oid, _cid()))
         return int(oid)
     return _insert_returning("""
-        INSERT INTO obras (consorcio_id, descripcion, fecha, estado, proveedor_nombre,
-            importe_total, financiacion, notas_asamblea, notas)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
-    """, (_cid(), data.get("descripcion", "").strip(), fecha, estado,
-          data.get("proveedor_nombre", "").strip() or None,
-          imp, fin,
+        INSERT INTO obras (consorcio_id, descripcion, fecha, estado, proveedor_id,
+            proveedor_nombre, tipo_costo, importe_total, financiacion,
+            fecha_adjudicacion, fecha_inicio, fecha_fin, tasa_mora_especial,
+            notas_asamblea, notas)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+    """, (_cid(), data.get("descripcion", "").strip(), fecha, estado, prov_id,
+          data.get("proveedor_nombre", "").strip() or None, tipo_costo,
+          imp, fin, fa, fi, ff, tasa,
           data.get("notas_asamblea", "").strip() or None,
           data.get("notas", "").strip() or None))
 
@@ -3398,19 +3450,19 @@ def cobrar_cuota_obra(cuota_id: int, periodo: str, obra_descripcion: str) -> int
                       (cuota_id, _cid()))
     if not cuota or cuota["gasto_id"]:
         raise ValueError("Cuota no encontrada o ya cobrada")
+    obra = _fetchone("SELECT tasa_mora_especial FROM obras WHERE id=%s AND consorcio_id=%s",
+                     (cuota["obra_id"], _cid()))
+    tasa_mora_espec = float(obra["tasa_mora_especial"]) if obra and obra.get("tasa_mora_especial") else None
     label = cuota["descripcion_cuota"] or f"Cuota {cuota['numero']}"
     concepto = f"{obra_descripcion} — {label}"
     fin = cuota["financiacion"] or "EXPENSAS"
     tipo = "VARIABLE_FR" if fin == "FONDO_RESERVA" else "EXTRAORDINARIO"
-    naturaleza = "EXTRAORDINARIA"
-    habitualidad = "NO_RECURRENTE"
-    financiacion_field = fin
     gasto_id = _insert_returning("""
         INSERT INTO gastos (consorcio_id, periodo, concepto, importe, tipo,
-            naturaleza, habitualidad, financiacion)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+            naturaleza, habitualidad, financiacion, tasa_mora_especial)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
     """, (_cid(), periodo, concepto, cuota["monto"], tipo,
-          naturaleza, habitualidad, financiacion_field))
+          "EXTRAORDINARIA", "NO_RECURRENTE", fin, tasa_mora_espec))
     _exec("UPDATE cuotas_obra SET gasto_id=%s WHERE id=%s AND consorcio_id=%s",
           (gasto_id, cuota_id, _cid()))
     return gasto_id
@@ -3419,6 +3471,55 @@ def cobrar_cuota_obra(cuota_id: int, periodo: str, obra_descripcion: str) -> int
 def delete_cuota_obra(cuota_id: int):
     _exec("DELETE FROM cuotas_obra WHERE id=%s AND consorcio_id=%s AND gasto_id IS NULL",
           (cuota_id, _cid()))
+
+
+# ── Tareas de obra ────────────────────────────────────────────────────────────
+
+def get_tareas_obra(obra_id: int) -> list:
+    rows = _fetchall(
+        "SELECT * FROM tareas_obra WHERE obra_id=%s AND consorcio_id=%s ORDER BY orden, id",
+        (obra_id, _cid())
+    )
+    return [{
+        "id": r["id"],
+        "obra_id": r["obra_id"],
+        "descripcion": r["descripcion"] or "",
+        "estado": r["estado"] or "PENDIENTE",
+        "orden": r["orden"],
+    } for r in rows]
+
+
+def save_tarea_obra(data: dict) -> int:
+    desc = (data.get("descripcion") or "").strip()
+    if not desc:
+        raise ValueError("La descripción de la tarea es obligatoria")
+    estado = data.get("estado", "PENDIENTE")
+    if estado not in ("PENDIENTE", "EN_CURSO", "FINALIZADA"):
+        estado = "PENDIENTE"
+    tid = data.get("id")
+    if tid:
+        _exec("UPDATE tareas_obra SET descripcion=%s, estado=%s WHERE id=%s AND consorcio_id=%s",
+              (desc, estado, tid, _cid()))
+        return int(tid)
+    orden_max = _fetchone(
+        "SELECT COALESCE(MAX(orden),0)+1 AS n FROM tareas_obra WHERE obra_id=%s AND consorcio_id=%s",
+        (data["obra_id"], _cid())
+    )["n"]
+    return _insert_returning("""
+        INSERT INTO tareas_obra (consorcio_id, obra_id, descripcion, estado, orden)
+        VALUES (%s,%s,%s,%s,%s) RETURNING id
+    """, (_cid(), data["obra_id"], desc, estado, orden_max))
+
+
+def delete_tarea_obra(tarea_id: int):
+    _exec("DELETE FROM tareas_obra WHERE id=%s AND consorcio_id=%s", (tarea_id, _cid()))
+
+
+def update_tarea_obra_estado(tarea_id: int, estado: str):
+    if estado not in ("PENDIENTE", "EN_CURSO", "FINALIZADA"):
+        return
+    _exec("UPDATE tareas_obra SET estado=%s WHERE id=%s AND consorcio_id=%s",
+          (estado, tarea_id, _cid()))
 
 
 def ensure_vencimientos():

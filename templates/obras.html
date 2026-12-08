@@ -24,20 +24,14 @@
   </div>
 </div>
 
-{# Estado badge #}
+{# Estado + financiacion + tipo_costo badges #}
 {% set color_estado = {'PRESUPUESTANDO':'secondary','ADJUDICADA':'info','EN_EJECUCION':'warning','TERMINADA':'success'} %}
 {% set label_estado = {'PRESUPUESTANDO':'Presupuestando','ADJUDICADA':'Adjudicada','EN_EJECUCION':'En ejecución','TERMINADA':'Terminada'} %}
-<div class="mb-3 d-flex flex-wrap gap-3 align-items-center">
+{% set label_costo = {'MANO_DE_OBRA':'Mano de obra','MATERIALES':'Materiales','AMBOS':'M. de obra + materiales'} %}
+<div class="mb-3 d-flex flex-wrap gap-2 align-items-center">
   <span class="badge bg-{{ color_estado.get(obra.estado,'secondary') }} fs-6">
     {{ label_estado.get(obra.estado, obra.estado) }}
   </span>
-  {% if obra.proveedor_nombre %}
-  <span class="text-muted"><i class="bi bi-person-workspace"></i> {{ obra.proveedor_nombre }}</span>
-  {% endif %}
-  {% if obra.importe_total %}
-  <span class="fw-semibold text-primary"><i class="bi bi-currency-dollar"></i> Total: $ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</span>
-  {% endif %}
-  <span class="text-muted small"><i class="bi bi-calendar3"></i> {{ obra.fecha | fecha_ar }}</span>
   {% if obra.financiacion == 'FONDO_RESERVA' %}
     <span class="badge bg-info text-dark"><i class="bi bi-piggy-bank"></i> Con el fondo</span>
   {% elif obra.financiacion == 'MIXTO' %}
@@ -45,10 +39,38 @@
   {% else %}
     <span class="badge bg-danger"><i class="bi bi-people"></i> Expensa extraordinaria</span>
   {% endif %}
+  {% if obra.tipo_costo %}
+    <span class="badge bg-secondary"><i class="bi bi-tools"></i> {{ label_costo.get(obra.tipo_costo, obra.tipo_costo) }}</span>
+  {% endif %}
+  {% if obra.tasa_mora_especial %}
+    <span class="badge bg-warning text-dark"><i class="bi bi-percent"></i> Mora: {{ obra.tasa_mora_especial }}% mensual</span>
+  {% endif %}
+</div>
+
+{# Info rápida: proveedor + fechas + importe #}
+<div class="d-flex flex-wrap gap-4 text-muted small mb-3">
+  {% if obra.proveedor_nombre %}
+  <span><i class="bi bi-person-workspace"></i> <strong>Proveedor:</strong> {{ obra.proveedor_nombre }}</span>
+  {% endif %}
+  {% if obra.importe_total %}
+  <span class="fw-semibold text-primary"><i class="bi bi-currency-dollar"></i> Total: $ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</span>
+  {% endif %}
+  {% if obra.fecha_adjudicacion %}
+  <span><i class="bi bi-trophy"></i> Adjudicada: {{ obra.fecha_adjudicacion | fecha_ar }}</span>
+  {% endif %}
+  {% if obra.fecha_inicio %}
+  <span><i class="bi bi-play-circle"></i> Inicio: {{ obra.fecha_inicio | fecha_ar }}</span>
+  {% endif %}
+  {% if obra.fecha_fin %}
+  <span><i class="bi bi-flag"></i> Fin: {{ obra.fecha_fin | fecha_ar }}</span>
+  {% endif %}
+  {% if not obra.fecha_adjudicacion and not obra.fecha_inicio %}
+  <span><i class="bi bi-calendar3"></i> Registrada: {{ obra.fecha | fecha_ar }}</span>
+  {% endif %}
 </div>
 
 {% if obra.notas_asamblea %}
-<div class="alert alert-light border mb-3">
+<div class="alert alert-light border mb-3 small">
   <strong><i class="bi bi-people-fill"></i> Resolución de asamblea:</strong> {{ obra.notas_asamblea }}
 </div>
 {% endif %}
@@ -57,6 +79,57 @@
 {% endif %}
 
 <div class="row g-4">
+
+  {# ── Tareas ── #}
+  <div class="col-12">
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-list-check"></i> Tareas</span>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalTarea">
+          <i class="bi bi-plus"></i> Agregar tarea
+        </button>
+      </div>
+      <div class="card-body p-0">
+        {% if obra.tareas %}
+        <table class="table table-hover mb-0 small">
+          <thead class="table-light">
+            <tr>
+              <th>Descripción</th>
+              <th class="text-center" style="width:170px">Estado</th>
+              <th style="width:60px"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in obra.tareas %}
+            <tr class="{% if t.estado == 'FINALIZADA' %}table-success{% elif t.estado == 'EN_CURSO' %}table-warning{% endif %}">
+              <td class="{% if t.estado == 'FINALIZADA' %}text-decoration-line-through text-muted{% endif %}">
+                {{ t.descripcion }}
+              </td>
+              <td class="text-center">
+                <form method="POST" action="{{ url_for('update_tarea_obra', obra_id=obra.id, tarea_id=t.id) }}" class="d-inline">
+                  <select name="estado" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="PENDIENTE" {% if t.estado == 'PENDIENTE' %}selected{% endif %}>Pendiente</option>
+                    <option value="EN_CURSO"  {% if t.estado == 'EN_CURSO'  %}selected{% endif %}>En curso</option>
+                    <option value="FINALIZADA"{% if t.estado == 'FINALIZADA'%}selected{% endif %}>Finalizada</option>
+                  </select>
+                </form>
+              </td>
+              <td class="text-nowrap">
+                <form method="POST" action="{{ url_for('delete_tarea_obra', obra_id=obra.id, tarea_id=t.id) }}"
+                      class="d-inline" onsubmit="return confirm('¿Eliminar esta tarea?')">
+                  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <p class="text-muted text-center py-3 small">Sin tareas. Podés desglosar el trabajo en etapas.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
 
   {# ── Presupuestos ── #}
   <div class="col-lg-5">
@@ -107,9 +180,7 @@
                 {% endif %}
                 {% if not p.seleccionado %}
                 <form method="POST" action="{{ url_for('eliminar_presupuesto_obra', obra_id=obra.id, pres_id=p.id) }}" class="d-inline">
-                  <button class="btn btn-sm btn-outline-danger" title="Eliminar cotización">
-                    <i class="bi bi-trash"></i>
-                  </button>
+                  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
                 </form>
                 {% endif %}
               </td>
@@ -203,7 +274,7 @@
 
 {# ── Modal Editar Obra ── #}
 <div class="modal fade" id="modalEditarObra" tabindex="-1">
-  <div class="modal-dialog">
+  <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <form method="POST" action="{{ url_for('editar_obra', obra_id=obra.id) }}">
         <div class="modal-header">
@@ -217,10 +288,6 @@
           </div>
           <div class="row g-3">
             <div class="col-6">
-              <label class="form-label">Fecha</label>
-              <input type="date" class="form-control" name="fecha" value="{{ obra.fecha }}">
-            </div>
-            <div class="col-6">
               <label class="form-label">Estado</label>
               <select class="form-select" name="estado">
                 {% for e, lbl in [('PRESUPUESTANDO','Presupuestando'),('ADJUDICADA','Adjudicada'),('EN_EJECUCION','En ejecución'),('TERMINADA','Terminada')] %}
@@ -228,26 +295,88 @@
                 {% endfor %}
               </select>
             </div>
-          </div>
-          <div class="row g-3 mt-1">
-            <div class="col-7">
-              <label class="form-label">Proveedor adjudicado</label>
-              <input type="text" class="form-control" name="proveedor_nombre" value="{{ obra.proveedor_nombre }}">
+            <div class="col-6">
+              <label class="form-label">Tipo de costo</label>
+              <select class="form-select" name="tipo_costo">
+                <option value="">— Sin especificar —</option>
+                <option value="MANO_DE_OBRA" {% if obra.tipo_costo == 'MANO_DE_OBRA' %}selected{% endif %}>Mano de obra</option>
+                <option value="MATERIALES"   {% if obra.tipo_costo == 'MATERIALES'   %}selected{% endif %}>Materiales</option>
+                <option value="AMBOS"         {% if obra.tipo_costo == 'AMBOS'         %}selected{% endif %}>Mano de obra + materiales</option>
+              </select>
             </div>
-            <div class="col-5">
+          </div>
+          <div class="mt-3">
+            <label class="form-label">Financiación</label>
+            <select class="form-select" name="financiacion">
+              <option value="EXPENSAS"      {% if obra.financiacion == 'EXPENSAS'      %}selected{% endif %}>Expensa extraordinaria (pagan propietarios)</option>
+              <option value="FONDO_RESERVA" {% if obra.financiacion == 'FONDO_RESERVA' %}selected{% endif %}>Sale del Fondo de Reserva</option>
+              <option value="MIXTO"         {% if obra.financiacion == 'MIXTO'         %}selected{% endif %}>Mixto</option>
+            </select>
+          </div>
+
+          {# Proveedor #}
+          <div class="mt-3">
+            <label class="form-label">Proveedor adjudicado</label>
+            {% set prov_tipo_actual = 'existente' if obra.proveedor_id else ('nombre_libre' if obra.proveedor_nombre else '') %}
+            <div class="mb-2">
+              <select class="form-select" name="proveedor_tipo" id="editProvTipo" onchange="toggleEditProv(this.value)">
+                <option value="" {% if not prov_tipo_actual %}selected{% endif %}>— Sin proveedor —</option>
+                <option value="existente"   {% if prov_tipo_actual == 'existente'   %}selected{% endif %}>Proveedor registrado</option>
+                <option value="nombre_libre"{% if prov_tipo_actual == 'nombre_libre'%}selected{% endif %}>Nombre libre (no registrado)</option>
+                <option value="nuevo">+ Registrar nuevo proveedor</option>
+              </select>
+            </div>
+            <div id="editProvExistente" style="display:none">
+              <select class="form-select" name="proveedor_id">
+                <option value="">— Seleccionar —</option>
+                {% for p in proveedores %}
+                <option value="{{ p.id }}" {% if obra.proveedor_id == p.id %}selected{% endif %}>{{ p.nombre }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div id="editProvNombreLibre" style="display:none">
+              <input type="text" class="form-control" name="proveedor_nombre"
+                     value="{{ obra.proveedor_nombre }}" placeholder="Nombre del proveedor">
+            </div>
+            <div id="editProvNuevo" style="display:none" class="border rounded p-3 mt-2 bg-light">
+              <div class="row g-2">
+                <div class="col-12"><input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_nombre"   placeholder="Nombre *"></div>
+                <div class="col-6"> <input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_cuit"      placeholder="CUIT"></div>
+                <div class="col-6"> <input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_telefono"  placeholder="Teléfono"></div>
+                <div class="col-12"><input type="email" class="form-control form-control-sm" name="proveedor_nuevo_email"     placeholder="Email"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row g-3 mt-1">
+            <div class="col-6">
               <label class="form-label">Importe total</label>
               <input type="number" class="form-control" name="importe_total" step="0.01" min="0"
                      value="{{ '%.2f'|format(obra.importe_total) if obra.importe_total else '' }}">
             </div>
+            <div class="col-6">
+              <label class="form-label">Tasa de mora mensual (%)</label>
+              <input type="number" class="form-control" name="tasa_mora_especial" step="0.01" min="0" max="100"
+                     placeholder="ej: 2.5"
+                     value="{{ obra.tasa_mora_especial if obra.tasa_mora_especial else '' }}">
+            </div>
           </div>
-          <div class="mt-3">
-            <label class="form-label">Financiación general</label>
-            <select class="form-select" name="financiacion">
-              <option value="EXPENSAS" {% if obra.financiacion == 'EXPENSAS' %}selected{% endif %}>Expensa extraordinaria (pagan propietarios)</option>
-              <option value="FONDO_RESERVA" {% if obra.financiacion == 'FONDO_RESERVA' %}selected{% endif %}>Sale del Fondo de Reserva</option>
-              <option value="MIXTO" {% if obra.financiacion == 'MIXTO' %}selected{% endif %}>Mixto</option>
-            </select>
+
+          <div class="row g-3 mt-1">
+            <div class="col-4">
+              <label class="form-label">Fecha adjudicación</label>
+              <input type="date" class="form-control" name="fecha_adjudicacion" value="{{ obra.fecha_adjudicacion }}">
+            </div>
+            <div class="col-4">
+              <label class="form-label">Fecha de inicio</label>
+              <input type="date" class="form-control" name="fecha_inicio" value="{{ obra.fecha_inicio }}">
+            </div>
+            <div class="col-4">
+              <label class="form-label">Fecha de finalización</label>
+              <input type="date" class="form-control" name="fecha_fin" value="{{ obra.fecha_fin }}">
+            </div>
           </div>
+
           <div class="mt-3">
             <label class="form-label">Resolución de asamblea / acta</label>
             <textarea class="form-control" name="notas_asamblea" rows="2">{{ obra.notas_asamblea }}</textarea>
@@ -260,6 +389,31 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
           <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{# ── Modal Agregar Tarea ── #}
+<div class="modal fade" id="modalTarea" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('add_tarea_obra', obra_id=obra.id) }}">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-plus-circle"></i> Agregar tarea</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">Descripción *</label>
+            <input type="text" class="form-control" name="descripcion" required
+                   placeholder="ej: Desmontaje del motor, Pintura exterior...">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Agregar</button>
         </div>
       </form>
     </div>
@@ -346,6 +500,13 @@
         <div class="modal-body">
           <p id="txtCobrarDesc" class="fw-semibold mb-1"></p>
           <p id="txtCobrarMonto" class="text-primary fs-5 mb-3"></p>
+          {% if obra.tasa_mora_especial %}
+          <div class="alert alert-warning small mb-3">
+            <i class="bi bi-percent"></i> Esta obra tiene una tasa de mora de
+            <strong>{{ obra.tasa_mora_especial }}% mensual</strong>.
+            Se registrará junto con el gasto y se aplicará a propietarios que no paguen en término.
+          </div>
+          {% endif %}
           <div class="alert alert-info small mb-3">
             Al confirmar se cargará un gasto en <strong>Gastos Mensuales</strong> del período elegido
             y se recalculará la liquidación si está abierta.
@@ -370,6 +531,15 @@ function setCobrarCuota(id, desc, monto) {
   document.getElementById('txtCobrarDesc').textContent = desc;
   document.getElementById('txtCobrarMonto').textContent = '$ ' + monto.toLocaleString('es-AR', {minimumFractionDigits:2});
 }
+function toggleEditProv(val) {
+  document.getElementById('editProvExistente').style.display   = val === 'existente'    ? '' : 'none';
+  document.getElementById('editProvNombreLibre').style.display = val === 'nombre_libre' ? '' : 'none';
+  document.getElementById('editProvNuevo').style.display       = val === 'nuevo'        ? '' : 'none';
+}
+document.addEventListener('DOMContentLoaded', function() {
+  var el = document.getElementById('editProvTipo');
+  if (el) toggleEditProv(el.value);
+});
 </script>
 
 {% else %}
@@ -387,6 +557,7 @@ function setCobrarCuota(id, desc, monto) {
   {% for o in obras %}
   {% set color = {'PRESUPUESTANDO':'secondary','ADJUDICADA':'info','EN_EJECUCION':'warning','TERMINADA':'success'} %}
   {% set label = {'PRESUPUESTANDO':'Presupuestando','ADJUDICADA':'Adjudicada','EN_EJECUCION':'En ejecución','TERMINADA':'Terminada'} %}
+  {% set label_costo = {'MANO_DE_OBRA':'Mano de obra','MATERIALES':'Materiales','AMBOS':'M. obra + mat.'} %}
   <div class="col-md-6 col-xl-4">
     <div class="card shadow-sm h-100 border-{{ color.get(o.estado,'secondary') }}">
       <div class="card-body">
@@ -399,21 +570,33 @@ function setCobrarCuota(id, desc, monto) {
         {% if o.proveedor_nombre %}
         <p class="text-muted small mb-1"><i class="bi bi-person-workspace"></i> {{ o.proveedor_nombre }}</p>
         {% endif %}
-        <p class="text-muted small mb-2"><i class="bi bi-calendar3"></i> {{ o.fecha | fecha_ar }}</p>
+        {% if o.tipo_costo %}
+        <p class="text-muted small mb-1"><i class="bi bi-tools"></i> {{ label_costo.get(o.tipo_costo, o.tipo_costo) }}</p>
+        {% endif %}
+        <p class="text-muted small mb-2">
+          <i class="bi bi-calendar3"></i> {{ (o.fecha_adjudicacion or o.fecha) | fecha_ar }}
+        </p>
         {% if o.importe_total %}
         <p class="fw-semibold mb-2">$ {{ "%.2f"|format(o.importe_total)|replace(".",",") }}</p>
         {% endif %}
-
-        {% set cobradas = o.cuotas | selectattr('cobrada') | list %}
-        {% set pendientes = o.cuotas | rejectattr('cobrada') | list %}
+        {% if o.tasa_mora_especial %}
+        <p class="text-muted small mb-1"><i class="bi bi-percent"></i> Mora: {{ o.tasa_mora_especial }}% mensual</p>
+        {% endif %}
+        {% set cobradas   = o.cuotas  | selectattr('cobrada')               | list %}
+        {% set pendientes = o.cuotas  | rejectattr('cobrada')               | list %}
+        {% set fin_tareas = o.tareas  | selectattr('estado','equalto','FINALIZADA') | list %}
         {% if o.cuotas %}
-        <div class="small text-muted mb-2">
+        <div class="small text-muted mb-1">
           {{ o.cuotas|length }} cuota{{ 's' if o.cuotas|length != 1 }}
-          {% if cobradas %} · <span class="text-success">{{ cobradas|length }} cobrada{{ 's' if cobradas|length != 1 }}</span>{% endif %}
-          {% if pendientes %} · <span class="text-danger">{{ pendientes|length }} pendiente{{ 's' if pendientes|length != 1 }}</span>{% endif %}
+          {% if cobradas   %} · <span class="text-success">{{ cobradas|length   }} cobrada{{ 's'   if cobradas|length   != 1 }}</span>{% endif %}
+          {% if pendientes %} · <span class="text-danger" >{{ pendientes|length }} pendiente{{ 's' if pendientes|length != 1 }}</span>{% endif %}
         </div>
         {% endif %}
-
+        {% if o.tareas %}
+        <div class="small text-muted mb-2">
+          {{ fin_tareas|length }}/{{ o.tareas|length }} tarea{{ 's' if o.tareas|length != 1 }} finalizada{{ 's' if fin_tareas|length != 1 }}
+        </div>
+        {% endif %}
         <a href="{{ url_for('detalle_obra', obra_id=o.id) }}" class="btn btn-sm btn-outline-primary w-100">
           <i class="bi bi-eye"></i> Ver detalle
         </a>
@@ -436,7 +619,7 @@ function setCobrarCuota(id, desc, monto) {
 
 {# ── Modal Nueva Obra ── #}
 <div class="modal fade" id="modalNuevaObra" tabindex="-1">
-  <div class="modal-dialog">
+  <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <form method="POST" action="{{ url_for('nueva_obra') }}">
         <div class="modal-header">
@@ -449,20 +632,92 @@ function setCobrarCuota(id, desc, monto) {
             <input type="text" class="form-control" name="descripcion"
                    placeholder="ej: Reparación del ascensor, Pintura de fachada..." required>
           </div>
-          <div class="mb-3">
-            <label class="form-label">Fecha de inicio del trámite</label>
-            <input type="date" class="form-control" name="fecha" value="{{ hoy_sistema }}">
+          <div class="row g-3">
+            <div class="col-6">
+              <label class="form-label">Tipo de costo</label>
+              <select class="form-select" name="tipo_costo">
+                <option value="">— Sin especificar —</option>
+                <option value="MANO_DE_OBRA">Mano de obra</option>
+                <option value="MATERIALES">Materiales</option>
+                <option value="AMBOS">Mano de obra + materiales</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label">Financiación prevista</label>
+              <select class="form-select" name="financiacion">
+                <option value="EXPENSAS">Expensa extraordinaria</option>
+                <option value="FONDO_RESERVA">Sale del Fondo de Reserva</option>
+                <option value="MIXTO">Mixto</option>
+              </select>
+            </div>
           </div>
-          <div class="mb-3">
-            <label class="form-label">Financiación prevista</label>
-            <select class="form-select" name="financiacion">
-              <option value="EXPENSAS">Expensa extraordinaria — lo pagan los propietarios</option>
-              <option value="FONDO_RESERVA">Sale del Fondo de Reserva — no se cobra</option>
-              <option value="MIXTO">Mixto (parte del fondo, parte expensa)</option>
-            </select>
+
+          {# Proveedor #}
+          <div class="mt-3">
+            <label class="form-label">Proveedor (opcional)</label>
+            <div class="mb-2">
+              <select class="form-select" name="proveedor_tipo" id="nuevaProvTipo" onchange="toggleNuevaProv(this.value)">
+                <option value="">— Sin proveedor aún —</option>
+                <option value="existente">Proveedor registrado</option>
+                <option value="nombre_libre">Nombre libre (no registrado)</option>
+                <option value="nuevo">+ Registrar nuevo proveedor ahora</option>
+              </select>
+            </div>
+            <div id="nuevaProvExistente" style="display:none">
+              <select class="form-select" name="proveedor_id">
+                <option value="">— Seleccionar —</option>
+                {% for p in proveedores %}
+                <option value="{{ p.id }}">{{ p.nombre }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div id="nuevaProvNombreLibre" style="display:none">
+              <input type="text" class="form-control" name="proveedor_nombre" placeholder="Nombre del proveedor">
+            </div>
+            <div id="nuevaProvNuevo" style="display:none" class="border rounded p-3 mt-2 bg-light">
+              <div class="row g-2">
+                <div class="col-12"><input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_nombre"  placeholder="Nombre *"></div>
+                <div class="col-6"> <input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_cuit"     placeholder="CUIT"></div>
+                <div class="col-6"> <input type="text"  class="form-control form-control-sm" name="proveedor_nuevo_telefono" placeholder="Teléfono"></div>
+                <div class="col-12"><input type="email" class="form-control form-control-sm" name="proveedor_nuevo_email"    placeholder="Email"></div>
+              </div>
+            </div>
           </div>
-          <div class="mb-3">
-            <label class="form-label">Notas</label>
+
+          <div class="row g-3 mt-1">
+            <div class="col-6">
+              <label class="form-label">Fecha de registro</label>
+              <input type="date" class="form-control" name="fecha" value="{{ hoy_sistema }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label">Tasa de mora mensual (%)</label>
+              <input type="number" class="form-control" name="tasa_mora_especial" step="0.01" min="0" max="100"
+                     placeholder="ej: 2.5">
+            </div>
+          </div>
+
+          <div class="row g-3 mt-1">
+            <div class="col-4">
+              <label class="form-label">Fecha adjudicación</label>
+              <input type="date" class="form-control" name="fecha_adjudicacion">
+            </div>
+            <div class="col-4">
+              <label class="form-label">Fecha de inicio</label>
+              <input type="date" class="form-control" name="fecha_inicio">
+            </div>
+            <div class="col-4">
+              <label class="form-label">Fecha de finalización</label>
+              <input type="date" class="form-control" name="fecha_fin">
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <label class="form-label">Resolución de asamblea / acta</label>
+            <textarea class="form-control" name="notas_asamblea" rows="2"
+                      placeholder="Número de acta, fecha de asamblea, etc."></textarea>
+          </div>
+          <div class="mt-3">
+            <label class="form-label">Notas internas</label>
             <textarea class="form-control" name="notas" rows="2"
                       placeholder="Descripción del trabajo, urgencia, contexto..."></textarea>
           </div>
@@ -475,6 +730,14 @@ function setCobrarCuota(id, desc, monto) {
     </div>
   </div>
 </div>
+
+<script>
+function toggleNuevaProv(val) {
+  document.getElementById('nuevaProvExistente').style.display   = val === 'existente'    ? '' : 'none';
+  document.getElementById('nuevaProvNombreLibre').style.display = val === 'nombre_libre' ? '' : 'none';
+  document.getElementById('nuevaProvNuevo').style.display       = val === 'nuevo'        ? '' : 'none';
+}
+</script>
 
 {% endif %}
 

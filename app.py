@@ -209,6 +209,9 @@ _DESC_AUDITORIA = {
     "quitar_comprobante": "Facturas: quitar comprobante",
     "upload_documento": "Documentos: subir",
     "delete_documento": "Documentos: eliminar",
+    "add_tarea_obra": "Obras: agregar tarea",
+    "delete_tarea_obra": "Obras: eliminar tarea",
+    "update_tarea_obra": "Obras: actualizar estado de tarea",
     "save_pedido": "Presupuestos: guardar pedido",
     "delete_pedido": "Presupuestos: eliminar pedido",
     "save_cotizacion": "Presupuestos: guardar cotización",
@@ -2072,7 +2075,32 @@ def delete_cotizacion(pres_id, pedido_id):
 def obras():
     _authenticate()
     obras_list = db.get_obras()
-    return render_template("obras.html", obras=obras_list)
+    return render_template("obras.html", obras=obras_list, proveedores=db.get_proveedores())
+
+
+def _resolve_obra_proveedor(form):
+    """Returns (proveedor_id, proveedor_nombre) from form data."""
+    tipo = form.get("proveedor_tipo", "")
+    if tipo == "nuevo":
+        nombre = form.get("proveedor_nuevo_nombre", "").strip()
+        if nombre:
+            prov_id = db.save_proveedor({
+                "nombre": nombre,
+                "cuit": form.get("proveedor_nuevo_cuit", "").strip(),
+                "telefono": form.get("proveedor_nuevo_telefono", "").strip(),
+                "email": form.get("proveedor_nuevo_email", "").strip(),
+            })
+            return prov_id, nombre
+    elif tipo == "existente":
+        pid = form.get("proveedor_id", "").strip()
+        if pid:
+            prov = db.get_proveedor(int(pid))
+            if prov:
+                return int(pid), prov.get("nombre", "")
+    elif tipo == "nombre_libre":
+        nombre = form.get("proveedor_nombre", "").strip()
+        return None, nombre or None
+    return None, form.get("proveedor_nombre", "").strip() or None
 
 
 @app.route("/obras/nueva", methods=["POST"])
@@ -2082,11 +2110,20 @@ def nueva_obra():
     if not desc:
         flash("La descripción es obligatoria.", "danger")
         return redirect(url_for("obras"))
+    prov_id, prov_nombre = _resolve_obra_proveedor(request.form)
     db.set_contexto_auditoria(session.get("usuario_email", ""), "Nueva obra")
     obra_id = db.save_obra({
         "descripcion": desc,
         "fecha": request.form.get("fecha") or str(db.fecha_sistema()),
         "financiacion": request.form.get("financiacion", "EXPENSAS"),
+        "tipo_costo": request.form.get("tipo_costo", "").strip() or None,
+        "proveedor_id": prov_id,
+        "proveedor_nombre": prov_nombre,
+        "fecha_adjudicacion": request.form.get("fecha_adjudicacion", "").strip() or None,
+        "fecha_inicio": request.form.get("fecha_inicio", "").strip() or None,
+        "fecha_fin": request.form.get("fecha_fin", "").strip() or None,
+        "tasa_mora_especial": request.form.get("tasa_mora_especial", "").strip() or None,
+        "notas_asamblea": request.form.get("notas_asamblea", "").strip(),
         "notas": request.form.get("notas", "").strip(),
     })
     flash(f"Obra «{desc}» creada.", "success")
@@ -2101,21 +2138,29 @@ def detalle_obra(obra_id):
         flash("Obra no encontrada.", "danger")
         return redirect(url_for("obras"))
     periodos = db.get_periodos_disponibles() if hasattr(db, "get_periodos_disponibles") else []
-    return render_template("obras.html", obra=obra, periodos=periodos, obras=None)
+    return render_template("obras.html", obra=obra, periodos=periodos, obras=None,
+                           proveedores=db.get_proveedores())
 
 
 @app.route("/obras/<int:obra_id>/editar", methods=["POST"])
 def editar_obra(obra_id):
     _authenticate()
+    prov_id, prov_nombre = _resolve_obra_proveedor(request.form)
     db.set_contexto_auditoria(session.get("usuario_email", ""), "Editar obra")
     db.save_obra({
         "id": obra_id,
         "descripcion": request.form.get("descripcion", "").strip(),
         "fecha": request.form.get("fecha", ""),
         "estado": request.form.get("estado", "PRESUPUESTANDO"),
-        "proveedor_nombre": request.form.get("proveedor_nombre", "").strip(),
+        "proveedor_id": prov_id,
+        "proveedor_nombre": prov_nombre,
+        "tipo_costo": request.form.get("tipo_costo", "").strip() or None,
         "importe_total": request.form.get("importe_total") or None,
         "financiacion": request.form.get("financiacion", "EXPENSAS"),
+        "fecha_adjudicacion": request.form.get("fecha_adjudicacion", "").strip() or None,
+        "fecha_inicio": request.form.get("fecha_inicio", "").strip() or None,
+        "fecha_fin": request.form.get("fecha_fin", "").strip() or None,
+        "tasa_mora_especial": request.form.get("tasa_mora_especial", "").strip() or None,
         "notas_asamblea": request.form.get("notas_asamblea", "").strip(),
         "notas": request.form.get("notas", "").strip(),
     })
@@ -2227,6 +2272,34 @@ def eliminar_cuota_obra(obra_id, cuota_id):
     _authenticate()
     db.set_contexto_auditoria(session.get("usuario_email", ""), "Eliminar cuota de obra")
     db.delete_cuota_obra(cuota_id)
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/tareas/add", methods=["POST"])
+def add_tarea_obra(obra_id):
+    _authenticate()
+    desc = request.form.get("descripcion", "").strip()
+    if not desc:
+        flash("La descripción de la tarea es obligatoria.", "danger")
+        return redirect(url_for("detalle_obra", obra_id=obra_id))
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Obras: agregar tarea")
+    db.save_tarea_obra({"obra_id": obra_id, "descripcion": desc})
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/tareas/<int:tarea_id>/delete", methods=["POST"])
+def delete_tarea_obra(obra_id, tarea_id):
+    _authenticate()
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Obras: eliminar tarea")
+    db.delete_tarea_obra(tarea_id)
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/tareas/<int:tarea_id>/estado", methods=["POST"])
+def update_tarea_obra(obra_id, tarea_id):
+    _authenticate()
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Obras: actualizar estado de tarea")
+    db.update_tarea_obra_estado(tarea_id, request.form.get("estado", "PENDIENTE"))
     return redirect(url_for("detalle_obra", obra_id=obra_id))
 
 
