@@ -50,16 +50,12 @@
   {% endif %}
 </div>
 
-{# Info rápida: proveedor + fechas + importe #}
+{# Info rápida: monto adjudicado + fechas #}
 <div class="d-flex flex-wrap gap-4 text-muted small mb-3">
-  {% if obra.proveedor_nombre %}
-  <span><i class="bi bi-person-workspace"></i> <strong>Proveedor:</strong> {{ obra.proveedor_nombre }}</span>
-  {% endif %}
   {% if obra.importe_total %}
-  <span class="fw-semibold text-primary"><i class="bi bi-currency-dollar"></i> Total: $ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</span>
-  {% endif %}
-  {% if obra.fecha_adjudicacion %}
-  <span><i class="bi bi-trophy"></i> Contratada: {{ obra.fecha_adjudicacion | fecha_ar }}</span>
+  <span class="fw-semibold text-primary fs-6"><i class="bi bi-currency-dollar"></i> Monto adjudicado: $ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</span>
+  {% else %}
+  <span class="text-warning"><i class="bi bi-currency-dollar"></i> Sin monto adjudicado aún</span>
   {% endif %}
   {% if obra.fecha_inicio %}
   <span><i class="bi bi-play-circle"></i> Inicio: {{ obra.fecha_inicio | fecha_ar }}</span>
@@ -67,7 +63,7 @@
   {% if obra.fecha_fin %}
   <span><i class="bi bi-flag"></i> Fin: {{ obra.fecha_fin | fecha_ar }}</span>
   {% endif %}
-  {% if not obra.fecha_adjudicacion and not obra.fecha_inicio %}
+  {% if not obra.fecha_inicio %}
   <span><i class="bi bi-calendar3"></i> Registrada: {{ obra.fecha | fecha_ar }}</span>
   {% endif %}
 </div>
@@ -1086,17 +1082,16 @@ document.addEventListener('DOMContentLoaded', function() {
             {{ label.get(o.estado, o.estado) }}
           </span>
         </div>
-        {% if o.proveedor_nombre %}
-        <p class="text-muted small mb-1"><i class="bi bi-person-workspace"></i> {{ o.proveedor_nombre }}</p>
-        {% endif %}
         {% if o.tipo_costo %}
         <p class="text-muted small mb-1"><i class="bi bi-tools"></i> {{ label_costo.get(o.tipo_costo, o.tipo_costo) }}</p>
         {% endif %}
         <p class="text-muted small mb-2">
-          <i class="bi bi-calendar3"></i> {{ (o.fecha_adjudicacion or o.fecha) | fecha_ar }}
+          <i class="bi bi-calendar3"></i> {{ (o.fecha_inicio or o.fecha) | fecha_ar }}
         </p>
         {% if o.importe_total %}
-        <p class="fw-semibold mb-2">$ {{ "%.2f"|format(o.importe_total)|replace(".",",") }}</p>
+        <p class="fw-semibold mb-2 text-primary"><i class="bi bi-currency-dollar"></i> $ {{ "%.2f"|format(o.importe_total)|replace(".",",") }}</p>
+        {% else %}
+        <p class="text-muted small mb-2">Sin monto adjudicado</p>
         {% endif %}
         {% if o.tasa_mora_especial %}
         <p class="text-muted small mb-1"><i class="bi bi-percent"></i> Mora: {{ o.tasa_mora_especial }}% mensual</p>
