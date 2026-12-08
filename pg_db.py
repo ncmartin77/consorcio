@@ -3244,6 +3244,11 @@ def ensure_obras():
     """)
     _ensure_columna("gastos.tasa_mora_especial",
         "ALTER TABLE gastos ADD COLUMN IF NOT EXISTS tasa_mora_especial NUMERIC(8,4)")
+    # v11.19: múltiples contratistas por obra con tipo_costo propio
+    _ensure_columna("presupuestos_obra.proveedor_id",
+        "ALTER TABLE presupuestos_obra ADD COLUMN IF NOT EXISTS proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL")
+    _ensure_columna("presupuestos_obra.tipo_costo",
+        "ALTER TABLE presupuestos_obra ADD COLUMN IF NOT EXISTS tipo_costo VARCHAR(20)")
 
 
 # ── Obras CRUD ────────────────────────────────────────────────────────────────
@@ -3362,45 +3367,62 @@ def delete_obra(obra_id: int):
 
 def get_presupuestos_obra(obra_id: int) -> list:
     rows = _fetchall(
-        "SELECT * FROM presupuestos_obra WHERE obra_id=%s AND consorcio_id=%s ORDER BY id",
+        """SELECT po.*, p.nombre AS prov_nombre_reg
+           FROM presupuestos_obra po
+           LEFT JOIN proveedores p ON po.proveedor_id = p.id AND p.consorcio_id = po.consorcio_id
+           WHERE po.obra_id=%s AND po.consorcio_id=%s ORDER BY po.id""",
         (obra_id, _cid())
     )
     return [{
         "id": r["id"],
-        "proveedor_nombre": r["proveedor_nombre"] or "",
+        "proveedor_id": r.get("proveedor_id"),
+        "proveedor_nombre": r.get("prov_nombre_reg") or r["proveedor_nombre"] or "",
         "importe": float(r["importe"]) if r["importe"] else None,
         "notas": r["notas"] or "",
         "seleccionado": bool(r["seleccionado"]),
+        "tipo_costo": r.get("tipo_costo") or "",
     } for r in rows]
 
 
 def save_presupuesto_obra(data: dict) -> int:
     imp = data.get("importe")
     imp = float(imp) if imp not in (None, "") else None
+    prov_id = data.get("proveedor_id")
+    prov_id = int(prov_id) if prov_id else None
+    tipo_costo = data.get("tipo_costo") or None
+    if tipo_costo not in (None, "MANO_DE_OBRA", "MATERIALES", "AMBOS"):
+        tipo_costo = None
+    nombre = data.get("proveedor_nombre", "").strip() or ""
     pid = data.get("id")
     if pid:
-        _exec("""UPDATE presupuestos_obra SET proveedor_nombre=%s, importe=%s, notas=%s
+        _exec("""UPDATE presupuestos_obra SET proveedor_id=%s, proveedor_nombre=%s,
+                 tipo_costo=%s, importe=%s, notas=%s
                  WHERE id=%s AND consorcio_id=%s""",
-              (data.get("proveedor_nombre", "").strip(), imp,
+              (prov_id, nombre, tipo_costo, imp,
                data.get("notas", "").strip() or None, pid, _cid()))
         return int(pid)
     return _insert_returning("""
-        INSERT INTO presupuestos_obra (consorcio_id, obra_id, proveedor_nombre, importe, notas)
-        VALUES (%s,%s,%s,%s,%s) RETURNING id
-    """, (_cid(), data.get("obra_id"), data.get("proveedor_nombre", "").strip(),
+        INSERT INTO presupuestos_obra
+            (consorcio_id, obra_id, proveedor_id, proveedor_nombre, tipo_costo, importe, notas)
+        VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id
+    """, (_cid(), data.get("obra_id"), prov_id, nombre, tipo_costo,
           imp, data.get("notas", "").strip() or None))
 
 
-def adjudicar_presupuesto_obra(pres_id: int, obra_id: int):
-    pres = _fetchone("SELECT * FROM presupuestos_obra WHERE id=%s AND consorcio_id=%s",
+def adjudicar_presupuesto_obra(pres_id: int, obra_id: int) -> bool:
+    """Toggle seleccionado en este presupuesto. Devuelve el nuevo estado (True = adjudicado)."""
+    pres = _fetchone("SELECT seleccionado FROM presupuestos_obra WHERE id=%s AND consorcio_id=%s",
                      (pres_id, _cid()))
     if not pres:
-        return
-    _exec("UPDATE presupuestos_obra SET seleccionado=(id=%s) WHERE obra_id=%s AND consorcio_id=%s",
-          (pres_id, obra_id, _cid()))
-    _exec("""UPDATE obras SET proveedor_nombre=%s, importe_total=%s, estado='ADJUDICADA'
-             WHERE id=%s AND consorcio_id=%s""",
-          (pres["proveedor_nombre"], pres["importe"], obra_id, _cid()))
+        return False
+    nuevo = not bool(pres["seleccionado"])
+    _exec("UPDATE presupuestos_obra SET seleccionado=%s WHERE id=%s AND consorcio_id=%s",
+          (nuevo, pres_id, _cid()))
+    if nuevo:
+        _exec("""UPDATE obras SET estado='ADJUDICADA'
+                 WHERE id=%s AND consorcio_id=%s AND estado='PRESUPUESTANDO'""",
+              (obra_id, _cid()))
+    return nuevo
 
 
 def delete_presupuesto_obra(pres_id: int):

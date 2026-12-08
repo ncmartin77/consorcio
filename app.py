@@ -2187,19 +2187,17 @@ def eliminar_obra(obra_id):
 @app.route("/obras/<int:obra_id>/presupuestos/add", methods=["POST"])
 def add_presupuesto_obra(obra_id):
     _authenticate()
-    prov = request.form.get("proveedor_nombre", "").strip()
-    if not prov:
+    prov_id, prov_nombre = _resolve_obra_proveedor(request.form)
+    if not prov_nombre:
         flash("Indicá el nombre del proveedor.", "danger")
         return redirect(url_for("detalle_obra", obra_id=obra_id))
-    pobs = db.get_presupuestos_obra(obra_id)
-    if len(pobs) >= 3:
-        flash("Ya hay 3 presupuestos (máximo permitido).", "danger")
-        return redirect(url_for("detalle_obra", obra_id=obra_id))
     imp = _importe(request.form.get("importe", ""), minimo=0.0, cero=True)
-    db.set_contexto_auditoria(session.get("usuario_email", ""), "Agregar presupuesto de obra")
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Agregar cotización/contratista de obra")
     db.save_presupuesto_obra({
         "obra_id": obra_id,
-        "proveedor_nombre": prov,
+        "proveedor_id": prov_id,
+        "proveedor_nombre": prov_nombre,
+        "tipo_costo": request.form.get("tipo_costo", "").strip() or None,
         "importe": imp,
         "notas": request.form.get("notas", "").strip(),
     })
@@ -2209,9 +2207,10 @@ def add_presupuesto_obra(obra_id):
 @app.route("/obras/<int:obra_id>/presupuestos/<int:pres_id>/adjudicar", methods=["POST"])
 def adjudicar_obra(obra_id, pres_id):
     _authenticate()
-    db.set_contexto_auditoria(session.get("usuario_email", ""), "Adjudicar presupuesto de obra")
-    db.adjudicar_presupuesto_obra(pres_id, obra_id)
-    flash("Presupuesto adjudicado. Actualizá el estado y definí las cuotas.", "success")
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Adjudicar/desadjudicar presupuesto de obra")
+    adjudicado = db.adjudicar_presupuesto_obra(pres_id, obra_id)
+    if adjudicado:
+        flash("Contratista marcado como adjudicado.", "success")
     return redirect(url_for("detalle_obra", obra_id=obra_id))
 
 
