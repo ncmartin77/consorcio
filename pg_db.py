@@ -3353,7 +3353,7 @@ def get_obra(obra_id: int) -> dict | None:
     obra["cuotas"] = get_cuotas_obra(obra_id)
     for c in obra["cuotas"]:
         c["cobros"] = get_cobros_ext_cuota(c["id"])
-    obra["presupuestos"] = get_presupuestos_obra(obra_id)
+    obra["presupuestos"] = get_all_presupuestos_obra(obra_id)
     obra["tareas"] = get_tareas_obra(obra_id)
     for t in obra["tareas"]:
         t["cotizaciones"] = get_presupuestos_obra(obra_id, tarea_id=t["id"])
@@ -3449,6 +3449,31 @@ def get_presupuestos_obra(obra_id: int, tarea_id=None) -> list:
         "seleccionado": bool(r["seleccionado"]),
         "tipo_costo": r.get("tipo_costo") or "",
         "tarea_id": r.get("tarea_id"),
+    } for r in rows]
+
+
+def get_all_presupuestos_obra(obra_id: int) -> list:
+    """Todas las cotizaciones de la obra (obra-nivel y por tarea) con nombre de tarea."""
+    rows = _fetchall(
+        """SELECT po.*,
+                  COALESCE(p.nombre, po.proveedor_nombre) AS prov_nombre_final,
+                  t.descripcion AS tarea_descripcion
+           FROM presupuestos_obra po
+           LEFT JOIN proveedores p ON po.proveedor_id = p.id AND p.consorcio_id = po.consorcio_id
+           LEFT JOIN tareas_obra t ON po.tarea_id = t.id AND t.consorcio_id = po.consorcio_id
+           WHERE po.obra_id=%s AND po.consorcio_id=%s
+           ORDER BY po.tarea_id NULLS FIRST, po.id""",
+        (obra_id, _cid()))
+    return [{
+        "id": r["id"],
+        "proveedor_id": r.get("proveedor_id"),
+        "proveedor_nombre": r["prov_nombre_final"] or "",
+        "importe": float(r["importe"]) if r["importe"] else None,
+        "notas": r["notas"] or "",
+        "seleccionado": bool(r["seleccionado"]),
+        "tipo_costo": r.get("tipo_costo") or "",
+        "tarea_id": r.get("tarea_id"),
+        "tarea_descripcion": r.get("tarea_descripcion") or "",
     } for r in rows]
 
 
