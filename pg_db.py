@@ -3360,8 +3360,6 @@ def save_obra(data: dict) -> int:
         return v if not isinstance(v, str) else None
 
     fecha = _parse_date(data.get("fecha")) or fecha_sistema()
-    imp = data.get("importe_total")
-    imp = float(imp) if imp not in (None, "", "0") else None
     estado = data.get("estado", "PRESUPUESTANDO")
     if estado not in _ESTADOS_OBRA:
         estado = "PRESUPUESTANDO"
@@ -3381,26 +3379,26 @@ def save_obra(data: dict) -> int:
     oid = data.get("id")
     if oid:
         _exec("""UPDATE obras SET descripcion=%s, fecha=%s, estado=%s, proveedor_id=%s,
-                 proveedor_nombre=%s, tipo_costo=%s, importe_total=%s, financiacion=%s,
+                 proveedor_nombre=%s, tipo_costo=%s, financiacion=%s,
                  fecha_adjudicacion=%s, fecha_inicio=%s, fecha_fin=%s, tasa_mora_especial=%s,
                  notas_asamblea=%s, notas=%s
                  WHERE id=%s AND consorcio_id=%s""",
               (data.get("descripcion", "").strip(), fecha, estado, prov_id,
                data.get("proveedor_nombre", "").strip() or None, tipo_costo,
-               imp, fin, fa, fi, ff, tasa,
+               fin, fa, fi, ff, tasa,
                data.get("notas_asamblea", "").strip() or None,
                data.get("notas", "").strip() or None,
                oid, _cid()))
         return int(oid)
     return _insert_returning("""
         INSERT INTO obras (consorcio_id, descripcion, fecha, estado, proveedor_id,
-            proveedor_nombre, tipo_costo, importe_total, financiacion,
+            proveedor_nombre, tipo_costo, financiacion,
             fecha_adjudicacion, fecha_inicio, fecha_fin, tasa_mora_especial,
             notas_asamblea, notas)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
     """, (_cid(), data.get("descripcion", "").strip(), fecha, estado, prov_id,
           data.get("proveedor_nombre", "").strip() or None, tipo_costo,
-          imp, fin, fa, fi, ff, tasa,
+          fin, fa, fi, ff, tasa,
           data.get("notas_asamblea", "").strip() or None,
           data.get("notas", "").strip() or None))
 

@@ -2155,7 +2155,6 @@ def editar_obra(obra_id):
         "proveedor_id": prov_id,
         "proveedor_nombre": prov_nombre,
         "tipo_costo": request.form.get("tipo_costo", "").strip() or None,
-        "importe_total": request.form.get("importe_total") or None,
         "financiacion": request.form.get("financiacion", "EXPENSAS"),
         "fecha_adjudicacion": request.form.get("fecha_adjudicacion", "").strip() or None,
         "fecha_inicio": request.form.get("fecha_inicio", "").strip() or None,
