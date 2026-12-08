@@ -3571,7 +3571,7 @@ def delete_cuota_obra(cuota_id: int):
           (cuota_id, _cid()))
 
 
-def crear_plan_cuotas_obra(obra_id: int, anticipo_pct: float, n_cuotas: int) -> int:
+def crear_plan_cuotas_obra(obra_id: int, anticipo_monto: float, n_cuotas: int) -> int:
     """Elimina cuotas no distribuidas y crea el plan: cuota 0 (Anticipo) + N cuotas iguales.
     Devuelve número de cuotas creadas. Falla si hay cuotas ya distribuidas."""
     obra = _fetchone("SELECT importe_total FROM obras WHERE id=%s AND consorcio_id=%s", (obra_id, _cid()))
@@ -3585,7 +3585,9 @@ def crear_plan_cuotas_obra(obra_id: int, anticipo_pct: float, n_cuotas: int) -> 
     _exec("DELETE FROM cuotas_obra WHERE obra_id=%s AND consorcio_id=%s",
           (obra_id, _cid()))
     total = float(obra["importe_total"])
-    anticipo = round(total * anticipo_pct / 100, 2) if anticipo_pct > 0 else 0.0
+    anticipo = round(anticipo_monto, 2) if anticipo_monto > 0 else 0.0
+    if anticipo >= total and total > 0:
+        raise ValueError(f"El anticipo ($ {anticipo:,.2f}) no puede ser mayor o igual al total de la obra ($ {total:,.2f})")
     resto = round(total - anticipo, 2)
     creadas = 0
     if anticipo > 0:

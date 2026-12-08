@@ -2345,19 +2345,19 @@ def crear_plan_cuotas(obra_id):
     _authenticate()
     try:
         n = int(request.form.get("n_cuotas", "0"))
-        pct = float(request.form.get("anticipo_pct", "0").replace(",", "."))
+        anticipo_monto = float(request.form.get("anticipo_monto", "0").replace(",", "."))
     except (ValueError, TypeError):
         flash("Parámetros inválidos.", "danger")
         return redirect(url_for("detalle_obra", obra_id=obra_id))
     if n < 1 or n > 60:
         flash("El número de cuotas debe estar entre 1 y 60.", "danger")
         return redirect(url_for("detalle_obra", obra_id=obra_id))
-    if pct < 0 or pct >= 100:
-        flash("El anticipo debe ser entre 0% y 99%.", "danger")
+    if anticipo_monto < 0:
+        flash("El anticipo no puede ser negativo.", "danger")
         return redirect(url_for("detalle_obra", obra_id=obra_id))
     try:
         db.set_contexto_auditoria(session.get("usuario_email", ""), "Crear plan de cuotas de obra")
-        creadas = db.crear_plan_cuotas_obra(obra_id, pct, n)
+        creadas = db.crear_plan_cuotas_obra(obra_id, anticipo_monto, n)
         flash(f"Plan creado: {creadas} cuota{'s' if creadas != 1 else ''}.", "success")
     except ValueError as e:
         flash(str(e), "danger")

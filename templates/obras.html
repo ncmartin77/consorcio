@@ -29,7 +29,7 @@
 
 {# Estado + financiacion + tipo_costo badges #}
 {% set color_estado = {'PRESUPUESTANDO':'secondary','ADJUDICADA':'info','EN_EJECUCION':'warning','TERMINADA':'success'} %}
-{% set label_estado = {'PRESUPUESTANDO':'Presupuestando','ADJUDICADA':'Adjudicada','EN_EJECUCION':'En ejecución','TERMINADA':'Terminada'} %}
+{% set label_estado = {'PRESUPUESTANDO':'Presupuestando','ADJUDICADA':'Contratada','EN_EJECUCION':'En ejecución','TERMINADA':'Terminada'} %}
 {% set label_costo = {'MANO_DE_OBRA':'Mano de obra','MATERIALES':'Materiales','AMBOS':'M. de obra + materiales'} %}
 <div class="mb-3 d-flex flex-wrap gap-2 align-items-center">
   <span class="badge bg-{{ color_estado.get(obra.estado,'secondary') }} fs-6">
@@ -59,7 +59,7 @@
   <span class="fw-semibold text-primary"><i class="bi bi-currency-dollar"></i> Total: $ {{ "%.2f"|format(obra.importe_total)|replace(".",",") }}</span>
   {% endif %}
   {% if obra.fecha_adjudicacion %}
-  <span><i class="bi bi-trophy"></i> Adjudicada: {{ obra.fecha_adjudicacion | fecha_ar }}</span>
+  <span><i class="bi bi-trophy"></i> Contratada: {{ obra.fecha_adjudicacion | fecha_ar }}</span>
   {% endif %}
   {% if obra.fecha_inicio %}
   <span><i class="bi bi-play-circle"></i> Inicio: {{ obra.fecha_inicio | fecha_ar }}</span>
@@ -98,7 +98,7 @@
           <thead class="table-light">
             <tr>
               <th>Descripción</th>
-              <th>Proveedor adjudicado</th>
+              <th>Proveedor contratado</th>
               <th class="text-end">Importe</th>
               <th class="text-center" style="width:160px">Estado</th>
               <th style="width:110px"></th>
@@ -142,6 +142,16 @@
             </tr>
             {% endfor %}
           </tbody>
+          {% set total_adjudicado = obra.tareas | selectattr('importe') | sum(attribute='importe') %}
+          {% if total_adjudicado %}
+          <tfoot class="table-light fw-bold">
+            <tr>
+              <td colspan="2">TOTAL CONTRATADO</td>
+              <td class="text-end text-primary">$ {{ "%.2f"|format(total_adjudicado)|replace(".",",") }}</td>
+              <td colspan="3"></td>
+            </tr>
+          </tfoot>
+          {% endif %}
         </table>
         {% else %}
         <p class="text-muted text-center py-3 small">Sin tareas. Podés desglosar el trabajo en etapas.</p>
@@ -188,7 +198,7 @@
               </td>
               <td class="text-center">
                 {% if p.seleccionado %}
-                  <span class="badge bg-success"><i class="bi bi-trophy-fill"></i> Adjudicado</span>
+                  <span class="badge bg-success"><i class="bi bi-check-circle-fill"></i> Contratado</span>
                 {% else %}
                   <span class="badge bg-light text-dark border">Cotización</span>
                 {% endif %}
@@ -197,7 +207,7 @@
                 {% if obra.estado in ('PRESUPUESTANDO', 'ADJUDICADA', 'EN_EJECUCION') %}
                 <form method="POST" action="{{ url_for('adjudicar_obra', obra_id=obra.id, pres_id=p.id) }}" class="d-inline">
                   <button class="btn btn-sm {% if p.seleccionado %}btn-outline-warning{% else %}btn-outline-success{% endif %}"
-                          title="{% if p.seleccionado %}Quitar adjudicación{% else %}Adjudicar{% endif %}">
+                          title="{% if p.seleccionado %}Quitar{% else %}Contratar{% endif %}">
                     <i class="bi bi-{% if p.seleccionado %}x-circle{% else %}trophy{% endif %}"></i>
                   </button>
                 </form>
@@ -398,21 +408,21 @@
           </div>
           {% endif %}
           <div class="mb-3">
-            <label class="form-label">Anticipo (Cuota 0) — % del total</label>
+            <label class="form-label">Anticipo (Cuota 0) — monto fijo</label>
             <div class="input-group">
-              <input type="number" class="form-control" name="anticipo_pct" id="anticipoPct"
-                     min="0" max="99" step="1" value="30"
+              <span class="input-group-text">$</span>
+              <input type="number" class="form-control" name="anticipo_monto" id="anticipoMonto"
+                     min="0" step="0.01" value="0"
                      oninput="calcPlan()">
-              <span class="input-group-text">%</span>
             </div>
-            <div class="form-text" id="anticipoMonto">—</div>
+            <div class="form-text" id="anticipoTexto">Sin anticipo</div>
           </div>
           <div class="mb-3">
             <label class="form-label">N° de cuotas del saldo restante</label>
             <input type="number" class="form-control" name="n_cuotas" id="nCuotas"
                    min="1" max="60" value="3"
                    oninput="calcPlan()">
-            <div class="form-text" id="cuotaMonto">—</div>
+            <div class="form-text" id="cuotaTexto">—</div>
           </div>
         </div>
         <div class="modal-footer">
@@ -492,7 +502,7 @@
             <div class="col-6">
               <label class="form-label">Estado</label>
               <select class="form-select" name="estado">
-                {% for e, lbl in [('PRESUPUESTANDO','Presupuestando'),('ADJUDICADA','Adjudicada'),('EN_EJECUCION','En ejecución'),('TERMINADA','Terminada')] %}
+                {% for e, lbl in [('PRESUPUESTANDO','Presupuestando'),('ADJUDICADA','Contratada'),('EN_EJECUCION','En ejecución'),('TERMINADA','Terminada')] %}
                 <option value="{{ e }}" {% if obra.estado == e %}selected{% endif %}>{{ lbl }}</option>
                 {% endfor %}
               </select>
@@ -518,7 +528,7 @@
 
           {# Proveedor #}
           <div class="mt-3">
-            <label class="form-label">Proveedor adjudicado</label>
+            <label class="form-label">Proveedor contratado</label>
             {% set prov_tipo_actual = 'existente' if obra.proveedor_id else ('nombre_libre' if obra.proveedor_nombre else '') %}
             <div class="mb-2">
               <select class="form-select" name="proveedor_tipo" id="editProvTipo" onchange="toggleEditProv(this.value)">
@@ -566,7 +576,7 @@
 
           <div class="row g-3 mt-1">
             <div class="col-4">
-              <label class="form-label">Fecha adjudicación</label>
+              <label class="form-label">Fecha contratación</label>
               <input type="date" class="form-control" name="fecha_adjudicacion" value="{{ obra.fecha_adjudicacion }}">
             </div>
             <div class="col-4">
@@ -1018,14 +1028,14 @@ function abrirCotizTarea(btn) {
         <td class="small text-muted">${c.notas || ''}</td>
         <td class="text-center">
           ${c.seleccionado
-            ? '<span class="badge bg-success"><i class="bi bi-trophy-fill"></i> Adjudicado</span>'
+            ? '<span class="badge bg-success"><i class="bi bi-check-circle-fill"></i> Contratado</span>'
             : '<span class="badge bg-light text-dark border">Cotización</span>'}
         </td>
         <td class="text-nowrap">
           <form method="POST" action="/obras/${_obraId}/presupuestos/${c.id}/adjudicar" class="d-inline">
             <button class="btn btn-sm ${c.seleccionado ? 'btn-outline-warning' : 'btn-outline-success'}"
-                    title="${c.seleccionado ? 'Quitar adjudicación' : 'Adjudicar'}">
-              <i class="bi bi-${c.seleccionado ? 'x-circle' : 'trophy'}"></i>
+                    title="${c.seleccionado ? 'Quitar' : 'Contratar'}">
+              <i class="bi bi-${c.seleccionado ? 'x-circle' : 'check-circle'}"></i>
             </button>
           </form>
           ${!c.seleccionado ? `<form method="POST" action="/obras/${_obraId}/presupuestos/${c.id}/eliminar"
@@ -1039,14 +1049,15 @@ function abrirCotizTarea(btn) {
 }
 const _obraTotal = {{ obra.importe_total or 0 }};
 function calcPlan() {
-  const pct = parseFloat(document.getElementById('anticipoPct').value) || 0;
-  const n   = parseInt(document.getElementById('nCuotas').value) || 1;
-  const ant = Math.round(_obraTotal * pct / 100 * 100) / 100;
+  const ant  = Math.round((parseFloat(document.getElementById('anticipoMonto').value) || 0) * 100) / 100;
+  const n    = parseInt(document.getElementById('nCuotas').value) || 1;
   const resto = Math.round((_obraTotal - ant) * 100) / 100;
   const porcuota = n > 0 ? Math.round(resto / n * 100) / 100 : 0;
   const fmt = v => '$ ' + v.toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
-  document.getElementById('anticipoMonto').textContent = pct > 0 ? `Anticipo: ${fmt(ant)}` : 'Sin anticipo';
-  document.getElementById('cuotaMonto').textContent = `${n} cuota${n!=1?'s':''} de ${fmt(porcuota)} (saldo: ${fmt(resto)})`;
+  document.getElementById('anticipoTexto').textContent = ant > 0 ? `Anticipo: ${fmt(ant)}` : 'Sin anticipo (cuota 0)';
+  document.getElementById('cuotaTexto').textContent = resto >= 0
+    ? `${n} cuota${n!=1?'s':''} de ${fmt(porcuota)} (saldo a distribuir: ${fmt(resto)})`
+    : '⚠️ El anticipo supera el total de la obra';
 }
 document.addEventListener('DOMContentLoaded', function() {
   var el = document.getElementById('editProvTipo');
@@ -1069,7 +1080,7 @@ document.addEventListener('DOMContentLoaded', function() {
 <div class="row g-3">
   {% for o in obras %}
   {% set color = {'PRESUPUESTANDO':'secondary','ADJUDICADA':'info','EN_EJECUCION':'warning','TERMINADA':'success'} %}
-  {% set label = {'PRESUPUESTANDO':'Presupuestando','ADJUDICADA':'Adjudicada','EN_EJECUCION':'En ejecución','TERMINADA':'Terminada'} %}
+  {% set label = {'PRESUPUESTANDO':'Presupuestando','ADJUDICADA':'Contratada','EN_EJECUCION':'En ejecución','TERMINADA':'Terminada'} %}
   {% set label_costo = {'MANO_DE_OBRA':'Mano de obra','MATERIALES':'Materiales','AMBOS':'M. obra + mat.'} %}
   <div class="col-md-6 col-xl-4">
     <div class="card shadow-sm h-100 border-{{ color.get(o.estado,'secondary') }}">
@@ -1211,7 +1222,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
           <div class="row g-3 mt-1">
             <div class="col-4">
-              <label class="form-label">Fecha adjudicación</label>
+              <label class="form-label">Fecha contratación</label>
               <input type="date" class="form-control" name="fecha_adjudicacion">
             </div>
             <div class="col-4">
