@@ -18,12 +18,10 @@
     <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modalEditarObra">
       <i class="bi bi-pencil"></i> Editar
     </button>
-    {% if es_admin %}
     <form method="POST" action="{{ url_for('eliminar_obra', obra_id=obra.id) }}"
           onsubmit="return confirm('¿Eliminar esta obra y todos sus datos?')">
       <button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i> Eliminar</button>
     </form>
-    {% endif %}
   </div>
 </div>
 
@@ -282,6 +280,7 @@
                 {% endif %}
               </td>
               <td class="text-nowrap">
+                {% set n_pag = c.cobros | selectattr('estado','equalto','PAGADO') | list | length %}
                 {% if c.cobrada %}
                 <button class="btn btn-sm btn-outline-primary"
                         data-bs-toggle="modal" data-bs-target="#modalCobrosCuota"
@@ -296,6 +295,8 @@
                         onclick="setCobrarCuota({{ c.id }}, '{{ c.descripcion_cuota or ('Anticipo' if c.numero == 0 else 'Cuota ' ~ c.numero) }}', {{ c.monto }})">
                   <i class="bi bi-cash-coin"></i> Distribuir
                 </button>
+                {% endif %}
+                {% if n_pag == 0 %}
                 <form method="POST" action="{{ url_for('eliminar_cuota_obra', obra_id=obra.id, cuota_id=c.id) }}"
                       class="d-inline" onsubmit="return confirm('¿Eliminar esta cuota?')">
                   <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
@@ -358,10 +359,16 @@
                   <span class="badge bg-warning text-dark">Pendiente</span>
                 {% endif %}
               </td>
-              <td>
+              <td class="text-nowrap">
                 <a href="{{ url_for('facturas') }}?id={{ f.id }}" class="btn btn-sm btn-outline-secondary" title="Ver en Facturas">
                   <i class="bi bi-box-arrow-up-right"></i>
                 </a>
+                {% if f.estado != 'PAGADA' %}
+                <form method="POST" action="{{ url_for('delete_factura_obra', obra_id=obra.id, fac_id=f.id) }}"
+                      class="d-inline" onsubmit="return confirm('¿Eliminar esta factura?')">
+                  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                </form>
+                {% endif %}
               </td>
             </tr>
             {% endfor %}

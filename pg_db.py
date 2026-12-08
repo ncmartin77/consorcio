@@ -3347,6 +3347,9 @@ def get_obra(obra_id: int) -> dict | None:
     for t in obra["tareas"]:
         t["cotizaciones"] = get_presupuestos_obra(obra_id, tarea_id=t["id"])
     obra["facturas_proveedor"] = get_facturas_obra(obra_id)
+    # importe_total siempre calculado desde las tareas contratadas (ignora valor manual en BD)
+    total_tareas = sum((t.get("importe") or 0) for t in obra["tareas"])
+    obra["importe_total"] = total_tareas if total_tareas > 0 else None
     return obra
 
 
@@ -3565,8 +3568,12 @@ def cobrar_cuota_obra(cuota_id: int, periodo: str, obra_descripcion: str) -> int
 
 
 def delete_cuota_obra(cuota_id: int):
-    _exec("DELETE FROM cuotas_obra WHERE id=%s AND consorcio_id=%s AND gasto_id IS NULL AND (distribuida IS NULL OR distribuida = FALSE)",
-          (cuota_id, _cid()))
+    """Elimina la cuota si no tiene pagos efectivos (cobros PAGADO). Los cobros PENDIENTE se borran en cascada."""
+    _exec("""DELETE FROM cuotas_obra WHERE id=%s AND consorcio_id=%s AND gasto_id IS NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM cobros_ext_uf WHERE cuota_obra_id=%s AND estado='PAGADO'
+             )""",
+          (cuota_id, _cid(), cuota_id))
 
 
 def crear_plan_cuotas_obra(obra_id: int, anticipo_monto: float, n_cuotas: int) -> int:

@@ -2169,7 +2169,7 @@ def editar_obra(obra_id):
 
 @app.route("/obras/<int:obra_id>/eliminar", methods=["POST"])
 def eliminar_obra(obra_id):
-    _require_admin()
+    _authenticate()
     obra = db.get_obra(obra_id)
     if not obra:
         return redirect(url_for("obras"))
@@ -2391,6 +2391,15 @@ def add_factura_obra(obra_id):
     db.set_contexto_auditoria(session.get("usuario_email", ""), "Registrar factura de proveedor de obra")
     db.save_factura(data)
     flash("Factura registrada y vinculada a la obra.", "success")
+    return redirect(url_for("detalle_obra", obra_id=obra_id))
+
+
+@app.route("/obras/<int:obra_id>/facturas/<int:fac_id>/delete", methods=["POST"])
+def delete_factura_obra(obra_id, fac_id):
+    _authenticate()
+    db.set_contexto_auditoria(session.get("usuario_email", ""), "Eliminar factura de obra")
+    db.delete_factura(fac_id)
+    flash("Factura eliminada.", "success")
     return redirect(url_for("detalle_obra", obra_id=obra_id))
 
 
