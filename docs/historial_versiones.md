@@ -3,7 +3,7 @@
 **Proyecto:** App Flask + PostgreSQL (Supabase) para administración de consorcios  
 **Repositorio:** github.com/ncmartin77/consorcio  
 **Deploy:** Render.com  
-**Versión actual:** 11.18-0812
+**Versión actual:** 11.20-0812
 
 ---
 
@@ -334,7 +334,30 @@ Hasta la v3.x, el Fondo de Reserva se sumaba junto con los gastos ordinarios en 
 
 ---
 
-### v10.x — Lineamientos jurídicos (Paraná, Entre Ríos)
+### v11.x — Módulo Obras completo
+
+##### v11.20-0812 — Cotizaciones por tarea, adjudicación por tarea, balance de cuotas
+
+**Lanzamiento:** 8 de diciembre
+
+- **Cotizaciones por tarea:** `presupuestos_obra.tarea_id` FK vincula cotizaciones a tareas específicas. `get_presupuestos_obra(obra_id, tarea_id=None)` filtra por tarea o por nivel obra (tarea_id IS NULL).
+- **Adjudicación por tarea:** al adjudicar una cotización de tarea, se actualiza `tareas_obra.proveedor_id/proveedor_nombre/importe` y se recalcula `obras.importe_total` como suma de importes de tareas adjudicadas.
+- **UI — tabla tareas:** nuevas columnas Proveedor adjudicado e Importe; botón con ícono y contador de cotizaciones que abre el modal de cotizaciones por tarea.
+- **UI — modal `#modalCotizTarea`:** tabla JS-driven (datos pre-cargados en `_cotizPorTarea`) con adjudicación y eliminación; formulario inline para agregar nueva cotización con selector de proveedor completo (nombre libre / existente / nuevo).
+- **UI — balance en modal cuota:** bloque Total obra / Cuotas definidas / Pendiente con botón "Completar con saldo" que rellena el campo monto.
+- **Schema:** `_ensure_columna` para `presupuestos_obra.tarea_id`, `tareas_obra.proveedor_id/proveedor_nombre/importe`.
+
+---
+
+##### v11.19-0812 — Presupuestos multi-proveedor por obra
+
+**Lanzamiento:** 8 de diciembre
+
+- **Múltiples contratistas por obra:** `presupuestos_obra.proveedor_id` y `tipo_costo` por cotización (antes solo existía a nivel obra). Permite reflejar casos como impermeabilización: Proveedor A (mano de obra + materiales) + Proveedor B (solo materiales).
+- **Adjudicación toggle:** ya no es exclusiva; se puede adjudicar/desadjudicar cada cotización independientemente.
+- **Schema:** `_ensure_columna` para `presupuestos_obra.proveedor_id` y `presupuestos_obra.tipo_costo`.
+
+---
 
 ##### v11.18-0812 — Módulo Obras extendido: tareas, proveedor vinculado, tipo de costo, fechas y mora especial
 
