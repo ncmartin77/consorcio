@@ -131,7 +131,7 @@
             <td class="text-nowrap">
               {% if f.estado == 'PENDIENTE' %}
               <button class="btn btn-sm btn-success me-1"
-                      onclick="pagarFactura({{ f.id }}, '{{ f.proveedor_nombre }}', {{ f.importe }}, '{{ f.fecha }}', {{ 'true' if f.categoria == 'FONDO_RESERVA' else 'false' }}, {{ f.gasto_observacion|tojson }})"
+                      onclick="pagarFactura({{ f.id }}, '{{ f.proveedor_nombre|e }}', {{ f.importe }}, '{{ f.fecha or '' }}', {{ 'true' if f.categoria == 'FONDO_RESERVA' else 'false' }}, {{ f.gasto_observacion|tojson|forceescape }})"
                       title="Marcar como pagada"
                       data-ayuda="Marcá esta factura como pagada: registrá la fecha de pago y generá el movimiento de salida en Caja Diaria.">
                 <i class="bi bi-check-circle"></i> Pagar
