@@ -153,7 +153,8 @@ finally:
             cur.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(base_destino)))
         admin.close()
     except Exception:
-        pass
+        fallas.append("Limpieza de base temporal")
+        print("  MAL Limpieza de base temporal: no se pudo eliminar la base creada por la prueba")
     if uid_no_admin:
         db._exec("DELETE FROM permisos_consorcio WHERE usuario_id=%s", (uid_no_admin,))
         db._exec("DELETE FROM usuarios WHERE id=%s", (uid_no_admin,))

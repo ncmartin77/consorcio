@@ -5,6 +5,7 @@ Correr con: python app.py  o  flask run
 import os
 import re
 import base64
+import json
 import secrets
 import subprocess
 import threading
@@ -92,8 +93,102 @@ _ADMIN_ENDPOINTS = {"admin_usuarios", "admin_toggle_activo", "admin_toggle_admin
 # Los dumps contienen datos personales: se crean fuera de static/ y sólo se
 # entregan desde una ruta que vuelve a comprobar el rol de administrador.
 _BACKUPS_BD_DIR = Path(__file__).resolve().parent / "privado" / "backups_bd"
-_backups_bd = {}
 _backups_bd_lock = threading.Lock()
+_PG_DUMP_MAJOR_REQUERIDO = 17
+_JOB_BACKUP_BD_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
+
+
+def _ruta_estado_backup_bd(job_id: str):
+    """Devuelve la ruta privada del estado, sólo para IDs generados por la app."""
+    if not _JOB_BACKUP_BD_RE.fullmatch(job_id or ""):
+        return None
+    return _BACKUPS_BD_DIR / f"{job_id}.json"
+
+
+def _guardar_job_backup_bd(job_id: str, job: dict):
+    """Persiste el estado con replace atómico para que lo vean todos los workers."""
+    ruta_estado = _ruta_estado_backup_bd(job_id)
+    if not ruta_estado:
+        raise ValueError("ID de trabajo inválido")
+    # ruta nunca se persiste como path absoluto: el archivo debe permanecer dentro
+    # de la carpeta privada aunque el JSON fuera corrupto o antiguo.
+    datos = {k: job[k] for k in ("estado", "consorcio_id", "bytes", "archivo", "pid") if k in job}
+    temporal = ruta_estado.with_name(f".{ruta_estado.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with open(temporal, "x", encoding="utf-8") as archivo:
+            os.chmod(temporal, 0o600)
+            json.dump(datos, archivo, separators=(",", ":"))
+            archivo.flush()
+            os.fsync(archivo.fileno())
+        os.replace(temporal, ruta_estado)
+    finally:
+        temporal.unlink(missing_ok=True)
+
+
+def _leer_job_backup_bd(job_id: str):
+    ruta_estado = _ruta_estado_backup_bd(job_id)
+    if not ruta_estado:
+        return {}
+    try:
+        with open(ruta_estado, encoding="utf-8") as archivo:
+            job = json.load(archivo)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+    if not isinstance(job, dict):
+        return {}
+    archivo_dump = job.get("archivo", "")
+    if (not isinstance(archivo_dump, str) or Path(archivo_dump).name != archivo_dump
+            or not archivo_dump.endswith(".dump")):
+        return {}
+    job["ruta"] = _BACKUPS_BD_DIR / archivo_dump
+    return job
+
+
+def _proceso_activo(pid):
+    try:
+        os.kill(int(pid), 0)
+    except (TypeError, ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _recuperar_job_interrumpido(job_id: str, job: dict):
+    """Cierra un trabajo cuyo worker murió, sin perder un dump ya finalizado."""
+    if job.get("estado") != "EN_PROCESO" or _proceso_activo(job.get("pid")):
+        return job
+    ruta = job["ruta"]
+    if ruta.is_file():
+        job.update(estado="LISTO", bytes=ruta.stat().st_size)
+    else:
+        ruta.with_suffix(".part").unlink(missing_ok=True)
+        job.update(estado="ERROR", bytes=0)
+    _guardar_job_backup_bd(job_id, job)
+    return job
+
+
+def _version_pg_dump():
+    """Devuelve la versión mayor efectiva de pg_dump, sin usar credenciales."""
+    try:
+        resultado = subprocess.run(["pg_dump", "--version"], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, check=False, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    salida = (resultado.stdout or "").strip()
+    coincidencia = re.search(r"PostgreSQL\)?\s+(\d+)(?:\.\d+)?", salida, re.IGNORECASE)
+    if resultado.returncode or not coincidencia:
+        return None
+    return int(coincidencia.group(1)), salida
+
+
+def _sanear_error_pg_dump(error, secreto: str = ""):
+    texto = str(error or "").replace("\n", " ").strip()
+    if secreto:
+        texto = texto.replace(secreto, "[REDACTADO]")
+    texto = re.sub(r"(postgres(?:ql)?://)[^@\s]+@", r"\1[REDACTADO]@", texto, flags=re.IGNORECASE)
+    return texto[:1000] or "sin detalle"
 
 
 def _conexion_pg_dump(database_url: str):
@@ -142,29 +237,46 @@ def _ejecutar_backup_bd(job_id: str, config_pg, ruta_final: Path):
     comando = [
         "pg_dump", "--schema=public", "--no-owner", "--no-acl", "-Fc",
         "--file", str(ruta_parcial), "--host", host, "--port", puerto,
-        "--username", usuario, base,
+        "--username", usuario, "--dbname", base,
     ]
     try:
+        version = _version_pg_dump()
+        if not version or version[0] < _PG_DUMP_MAJOR_REQUERIDO:
+            version_texto = version[1] if version else "no disponible"
+            app.logger.error("[backup-bd] se requiere pg_dump %s o superior; versión efectiva: %s",
+                             _PG_DUMP_MAJOR_REQUERIDO, version_texto)
+            raise RuntimeError("cliente pg_dump incompatible o ausente")
         resultado = subprocess.run(comando, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   check=False)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                   text=True, check=False)
         if resultado.returncode:
+            app.logger.error("[backup-bd] pg_dump falló (código %s): %s", resultado.returncode,
+                             _sanear_error_pg_dump(resultado.stderr, env.get("PGPASSWORD", "")))
             raise RuntimeError("pg_dump terminó con error")
         os.replace(ruta_parcial, ruta_final)
         with _backups_bd_lock:
-            _backups_bd[job_id].update(estado="LISTO", bytes=ruta_final.stat().st_size)
-    except Exception:
+            job = _leer_job_backup_bd(job_id)
+            if not job:
+                raise RuntimeError("estado de trabajo no encontrado")
+            job.update(estado="LISTO", bytes=ruta_final.stat().st_size, pid=os.getpid())
+            _guardar_job_backup_bd(job_id, job)
+    except Exception as exc:
         ruta_parcial.unlink(missing_ok=True)
         ruta_final.unlink(missing_ok=True)
+        app.logger.error("[backup-bd] no se pudo crear el respaldo: %s",
+                         _sanear_error_pg_dump(exc, env.get("PGPASSWORD", "")))
         with _backups_bd_lock:
-            _backups_bd[job_id].update(estado="ERROR")
+            job = _leer_job_backup_bd(job_id)
+            if job:
+                job.update(estado="ERROR", bytes=0, pid=os.getpid())
+                _guardar_job_backup_bd(job_id, job)
     finally:
         env["PGPASSWORD"] = ""
 
 
 def _job_backup_bd(job_id: str):
     with _backups_bd_lock:
-        return dict(_backups_bd.get(job_id, {}))
+        return _recuperar_job_interrumpido(job_id, _leer_job_backup_bd(job_id))
 
 
 def _importe(valor, minimo: float = 0.0, cero: bool = True):
@@ -2847,7 +2959,14 @@ def generar_backup_bd():
         # No se expone si faltó URL, cliente, host ni ninguna parte de la conexión.
         flash("No se pudo iniciar el respaldo de la base de datos. Revisá la configuración del servidor.", "danger")
         return redirect(url_for("backup_bd"))
+    version_pg_dump = _version_pg_dump()
+    if not version_pg_dump or version_pg_dump[0] < _PG_DUMP_MAJOR_REQUERIDO:
+        app.logger.error("[backup-bd] no se inicia el trabajo: se requiere pg_dump %s o superior; versión efectiva: %s",
+                         _PG_DUMP_MAJOR_REQUERIDO, version_pg_dump[1] if version_pg_dump else "no disponible")
+        flash("No se puede ejecutar el respaldo: el cliente pg_dump 17 no está disponible en el servidor.", "danger")
+        return redirect(url_for("backup_bd"))
 
+    job_id = None
     try:
         _BACKUPS_BD_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
@@ -2858,10 +2977,10 @@ def generar_backup_bd():
         fecha = datetime.now().strftime("%Y%m%d_%H%M%S")
         ruta = _BACKUPS_BD_DIR / f"backup_bd_{cid}_{fecha}_{job_id}.dump"
         with _backups_bd_lock:
-            _backups_bd[job_id] = {
-                "estado": "EN_PROCESO", "consorcio_id": cid, "ruta": ruta,
-                "bytes": 0,
-            }
+            _guardar_job_backup_bd(job_id, {
+                "estado": "EN_PROCESO", "consorcio_id": cid, "archivo": ruta.name,
+                "bytes": 0, "pid": os.getpid(),
+            })
         db.registrar_evento_auditoria("BACKUP_BD_SOLICITADO", "Respaldo de base de datos solicitado", {})
         hilo = threading.Thread(
             target=_ejecutar_backup_bd,
@@ -2871,6 +2990,12 @@ def generar_backup_bd():
         )
         hilo.start()
     except Exception:
+        if job_id:
+            with _backups_bd_lock:
+                job = _leer_job_backup_bd(job_id)
+                if job and job.get("estado") == "EN_PROCESO":
+                    job.update(estado="ERROR", bytes=0, pid=os.getpid())
+                    _guardar_job_backup_bd(job_id, job)
         flash("No se pudo iniciar el respaldo de la base de datos.", "danger")
         return redirect(url_for("backup_bd"))
     return redirect(url_for("backup_bd", job=job_id))
@@ -2885,8 +3010,10 @@ def descargar_backup_bd(job_id):
     if (not job or job.get("consorcio_id") != session.get("consorcio_id")
             or job.get("estado") != "LISTO" or not job.get("ruta", Path()).is_file()):
         abort(404)
-    return send_file(job["ruta"], mimetype="application/octet-stream", as_attachment=True,
-                     download_name="respaldo_bd_public.dump")
+    respuesta = send_file(job["ruta"], mimetype="application/octet-stream", as_attachment=True,
+                          download_name="respaldo_bd_public.dump")
+    respuesta.headers["Cache-Control"] = "no-store"
+    return respuesta
 
 
 # ---------------------------------------------------------------------------

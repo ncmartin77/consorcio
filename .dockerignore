@@ -1,0 +1,11 @@
+.git
+.env
+.env.local
+.env.*.local
+privado/
+data/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.log
