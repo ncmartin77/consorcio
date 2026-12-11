@@ -425,6 +425,11 @@ Las alertas ayudan a no olvidar plazos, pero **no reemplazan** las comunicacione
   - **Para qué:** respaldo y cambio de administración.
   - **Cuidado:** tiene datos personales, así que hay que guardarlo con cuidado.
   - **Qué no es:** no reemplaza los libros rubricados.
+- **Respaldo de base de datos** (Más → Respaldo de base de datos): crea un archivo `.dump` de PostgreSQL.
+  - Pedirá una confirmación explícita y se prepara en segundo plano; al terminar aparece el botón de descarga.
+  - Sólo un administrador puede iniciarlo o descargarlo. El archivo queda en una carpeta privada del servidor,
+    no tiene un enlace público y la solicitud queda asentada en el Log de Movimientos.
+  - **Cuidado:** contiene datos personales. Guardalo y compartilo sólo por medios autorizados.
 - **Crear o eliminar consorcios y resetear datos:** solo admin. Eliminar un consorcio borra **todos** sus
   datos y no se puede revertir.
 
@@ -463,7 +468,8 @@ Más → Fondo de Reserva. El número que importa es el **saldo efectivo**; lo p
 Un administrador puede reabrirla si no tiene pagos y la siguiente sigue abierta.
 
 **¿Cómo hago un respaldo?**
-Un administrador lo descarga en Más → Exportación completa.
+Un administrador puede descargar la exportación de trabajo desde Más → Exportación completa, o un dump técnico
+de PostgreSQL desde Más → Respaldo de base de datos (requiere confirmación).
 
 **¿Cómo sé si un recibo es auténtico?**
 Escaneá el QR del recibo o ingresá el código en Más → Verificar recibo.

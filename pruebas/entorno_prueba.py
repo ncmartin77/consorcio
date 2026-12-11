@@ -27,15 +27,16 @@ CID = os.environ.get("PRUEBA_CID", "28693516")  # Edificio Perú 376
 
 def _cargar_env():
     ruta = os.path.join(RAIZ, ".env.local")
-    if not os.path.exists(ruta):
-        sys.exit("Falta .env.local (ver .env.local.ejemplo): las pruebas necesitan la base de PRUEBA.")
-    for linea in open(ruta, encoding="utf-8"):
-        linea = linea.strip()
-        if not linea or linea.startswith("#") or "=" not in linea:
-            continue
-        k, v = linea.split("=", 1)
-        if not k.startswith("ORIGEN_"):
-            os.environ[k] = v
+    if os.path.exists(ruta):
+        for linea in open(ruta, encoding="utf-8"):
+            linea = linea.strip()
+            if not linea or linea.startswith("#") or "=" not in linea:
+                continue
+            k, v = linea.split("=", 1)
+            if not k.startswith("ORIGEN_"):
+                os.environ[k] = v
+    elif not os.environ.get("DATABASE_URL"):
+        sys.exit("Falta .env.local (ver .env.local.ejemplo) o DATABASE_URL: las pruebas necesitan la base de PRUEBA.")
     url = os.environ.get("DATABASE_URL", "")
     if PROYECTO_PRODUCCION in url:
         sys.exit("DATABASE_URL apunta a PRODUCCIÓN: no se corre nada.")

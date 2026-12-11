@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Respaldo de base de datos{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="mb-0"><i class="bi bi-database-down"></i> Respaldo de base de datos</h2>
+</div>
+
+<div class="alert alert-warning">
+  <strong>Información confidencial.</strong> El archivo incluye datos personales. Se genera en una carpeta privada
+  del servidor y sólo puede descargarse con una sesión de administrador. No compartas el archivo por enlaces públicos.
+</div>
+
+{% if job %}
+  {% if job.estado == 'EN_PROCESO' %}
+  <div class="alert alert-info">
+    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    El respaldo se está generando en segundo plano. Esta página se actualizará en 5 segundos.
+  </div>
+  <script>setTimeout(() => window.location.reload(), 5000);</script>
+  {% elif job.estado == 'LISTO' %}
+  <div class="alert alert-success">
+    El respaldo está listo{% if job.bytes %} ({{ job.bytes }} bytes){% endif %}.
+    <a class="btn btn-sm btn-success ms-2" href="{{ url_for('descargar_backup_bd', job_id=job_id) }}">
+      <i class="bi bi-download"></i> Descargar .dump
+    </a>
+  </div>
+  {% else %}
+  <div class="alert alert-danger">No se pudo generar el respaldo. No se expusieron detalles de conexión.</div>
+  {% endif %}
+{% endif %}
+
+<div class="card">
+  <div class="card-body">
+    <h5 class="card-title">Generar un respaldo PostgreSQL</h5>
+    <p class="card-text">Ejecuta un dump completo del esquema público. La operación es de solo lectura y la solicitud queda registrada en el Log de Movimientos.</p>
+    <form method="POST" action="{{ url_for('generar_backup_bd') }}">
+      <input type="hidden" name="confirmar" value="si">
+      <button type="submit" class="btn btn-primary">
+        <i class="bi bi-database-down"></i> Confirmar y generar respaldo
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -954,6 +954,9 @@ _ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "gif", "tiff", "bmp"}
 | Admin | GET | `/admin/usuarios` | Gestión de usuarios |
 | Admin | GET | `/admin/auditoria` | Log de operaciones |
 | Admin | POST | `/admin/auditoria/<op_id>/revertir` | Revertir operación |
+| Admin | GET | `/backup-bd` | Confirmar y consultar estado de respaldo PostgreSQL |
+| Admin | POST | `/backup-bd/generar` | Iniciar respaldo PostgreSQL privado en segundo plano |
+| Admin | GET | `/backup-bd/descargar/<job_id>` | Descargar respaldo PostgreSQL terminado |
 | Utils | GET | `/backup` | Descargar backup ZIP |
 | Utils | POST | `/set-periodo` | Cambiar período de trabajo |
 | Utils | GET | `/logo` | Servir logo del consorcio |

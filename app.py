@@ -5,10 +5,15 @@ Correr con: python app.py  o  flask run
 import os
 import re
 import base64
+import secrets
+import subprocess
+import threading
 import hmac as _hmac_mod
 import hashlib
 import calendar as _cal
 from datetime import date, datetime
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 from flask import Flask, render_template, request, redirect, url_for, flash, send_file, jsonify, session, g, abort
 import io
 from authlib.integrations.flask_client import OAuth
@@ -82,6 +87,84 @@ def _token_recibo_publico(clave: str, cid: str, periodo: str, unidad: str) -> st
     return _hmac_mod.new(key, msg, hashlib.sha256).hexdigest()[:32]
 
 _ADMIN_ENDPOINTS = {"admin_usuarios", "admin_toggle_activo", "admin_toggle_admin", "admin_set_permisos"}
+
+
+# Los dumps contienen datos personales: se crean fuera de static/ y sólo se
+# entregan desde una ruta que vuelve a comprobar el rol de administrador.
+_BACKUPS_BD_DIR = Path(__file__).resolve().parent / "privado" / "backups_bd"
+_backups_bd = {}
+_backups_bd_lock = threading.Lock()
+
+
+def _conexion_pg_dump(database_url: str):
+    """Arma comando y entorno para pg_dump sin poner secretos en argv.
+
+    libpq permite pasar contraseña y opciones TLS mediante variables de entorno.
+    Se elimina DATABASE_URL del entorno hijo para que tampoco quede disponible
+    accidentalmente a procesos auxiliares.
+    """
+    try:
+        p = urlsplit(database_url)
+        puerto = p.port or 5432
+    except (TypeError, ValueError):
+        return None
+    if p.scheme not in ("postgres", "postgresql") or not p.hostname or not p.username or not p.password:
+        return None
+    base = unquote(p.path.lstrip("/"))
+    if not base:
+        return None
+
+    env = os.environ.copy()
+    env.pop("DATABASE_URL", None)
+    env["PGPASSWORD"] = unquote(p.password)
+    # Conserva las opciones habituales de libpq (por ejemplo sslmode=require)
+    # sin reconstruir una URL que pudiera terminar en argv o en un log.
+    opciones = {
+        "application_name": "PGAPPNAME", "channel_binding": "PGCHANNELBINDING",
+        "connect_timeout": "PGCONNECT_TIMEOUT", "gssencmode": "PGGSSENCMODE",
+        "keepalives": "PGKEEPALIVES", "keepalives_count": "PGKEEPALIVESCOUNT",
+        "keepalives_idle": "PGKEEPALIVESIDLE", "keepalives_interval": "PGKEEPALIVESINTERVAL",
+        "options": "PGOPTIONS", "sslcert": "PGSSLCERT", "sslcrl": "PGSSLCRL",
+        "sslkey": "PGSSLKEY", "sslmode": "PGSSLMODE", "sslrootcert": "PGSSLROOTCERT",
+        "target_session_attrs": "PGTARGETSESSIONATTRS",
+    }
+    for clave, variable in opciones.items():
+        valor = parse_qs(p.query).get(clave, [""])[-1]
+        if valor:
+            env[variable] = valor
+    return base, p.hostname, str(puerto), unquote(p.username), env
+
+
+def _ejecutar_backup_bd(job_id: str, config_pg, ruta_final: Path):
+    """Trabajo en segundo plano: genera el archivo privado sin agotar el request HTTP."""
+    base, host, puerto, usuario, env = config_pg
+    ruta_parcial = ruta_final.with_suffix(".part")
+    comando = [
+        "pg_dump", "--schema=public", "--no-owner", "--no-acl", "-Fc",
+        "--file", str(ruta_parcial), "--host", host, "--port", puerto,
+        "--username", usuario, base,
+    ]
+    try:
+        resultado = subprocess.run(comando, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   check=False)
+        if resultado.returncode:
+            raise RuntimeError("pg_dump terminó con error")
+        os.replace(ruta_parcial, ruta_final)
+        with _backups_bd_lock:
+            _backups_bd[job_id].update(estado="LISTO", bytes=ruta_final.stat().st_size)
+    except Exception:
+        ruta_parcial.unlink(missing_ok=True)
+        ruta_final.unlink(missing_ok=True)
+        with _backups_bd_lock:
+            _backups_bd[job_id].update(estado="ERROR")
+    finally:
+        env["PGPASSWORD"] = ""
+
+
+def _job_backup_bd(job_id: str):
+    with _backups_bd_lock:
+        return dict(_backups_bd.get(job_id, {}))
 
 
 def _importe(valor, minimo: float = 0.0, cero: bool = True):
@@ -2726,6 +2809,84 @@ def backup():
         as_attachment=True,
         download_name=f"backup_{nombre_safe}_{fecha}.zip"
     )
+
+
+# ---------------------------------------------------------------------------
+# RESPALDO POSTGRESQL (sólo administradores)
+# ---------------------------------------------------------------------------
+
+@app.route("/backup-bd")
+def backup_bd():
+    """Pantalla de confirmación y estado para un dump PostgreSQL privado."""
+    block = _require_admin()
+    if block:
+        return block
+    job = _job_backup_bd(request.args.get("job", ""))
+    if job and job.get("consorcio_id") != session.get("consorcio_id"):
+        job = {}
+    # Nunca se entrega a la plantilla la ruta privada del servidor.
+    estado = {k: job[k] for k in ("estado", "bytes") if k in job}
+    return render_template("backup_bd.html", job_id=request.args.get("job", "") if job else "",
+                           job=estado)
+
+
+@app.route("/backup-bd/generar", methods=["POST"])
+def generar_backup_bd():
+    """Confirma y pone el dump en segundo plano para no agotar el timeout HTTP."""
+    block = _require_admin()
+    if block:
+        return block
+    if request.form.get("confirmar") != "si":
+        flash("Confirmá el respaldo antes de iniciarlo.", "warning")
+        return redirect(url_for("backup_bd"))
+
+    config_pg = _conexion_pg_dump(os.environ.get("DATABASE_URL", ""))
+    cid = session.get("consorcio_id", "")
+    consorcio = db.get_consorcio(cid)
+    if not config_pg or not consorcio:
+        # No se expone si faltó URL, cliente, host ni ninguna parte de la conexión.
+        flash("No se pudo iniciar el respaldo de la base de datos. Revisá la configuración del servidor.", "danger")
+        return redirect(url_for("backup_bd"))
+
+    try:
+        _BACKUPS_BD_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            _BACKUPS_BD_DIR.chmod(0o700)
+        except OSError:
+            pass
+        job_id = secrets.token_urlsafe(24)
+        fecha = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ruta = _BACKUPS_BD_DIR / f"backup_bd_{cid}_{fecha}_{job_id}.dump"
+        with _backups_bd_lock:
+            _backups_bd[job_id] = {
+                "estado": "EN_PROCESO", "consorcio_id": cid, "ruta": ruta,
+                "bytes": 0,
+            }
+        db.registrar_evento_auditoria("BACKUP_BD_SOLICITADO", "Respaldo de base de datos solicitado", {})
+        hilo = threading.Thread(
+            target=_ejecutar_backup_bd,
+            args=(job_id, config_pg, ruta),
+            daemon=True,
+            name=f"backup-bd-{job_id[:8]}",
+        )
+        hilo.start()
+    except Exception:
+        flash("No se pudo iniciar el respaldo de la base de datos.", "danger")
+        return redirect(url_for("backup_bd"))
+    return redirect(url_for("backup_bd", job=job_id))
+
+
+@app.route("/backup-bd/descargar/<job_id>")
+def descargar_backup_bd(job_id):
+    block = _require_admin()
+    if block:
+        return block
+    job = _job_backup_bd(job_id)
+    if (not job or job.get("consorcio_id") != session.get("consorcio_id")
+            or job.get("estado") != "LISTO" or not job.get("ruta", Path()).is_file()):
+        abort(404)
+    return send_file(job["ruta"], mimetype="application/octet-stream", as_attachment=True,
+                     download_name="respaldo_bd_public.dump")
 
 
 # ---------------------------------------------------------------------------

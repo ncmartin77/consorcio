@@ -400,7 +400,7 @@ flowchart TB
         subgraph MAS["Más"]
             FON["Fondo de Reserva (v10)"] --- VEN["Vencimientos y alertas (v10)"]
             NOT["Notificaciones"] --- VER["Verificar recibo"]
-            EXP["Exportación completa (admin)"] --- CFG["Configuración"]
+            EXP["Exportación completa (admin)"] --- BDB["Respaldo BD (admin)"] --- CFG["Configuración"]
         end
     end
     CFG --> AUD["Log de Movimientos (admin)"]
@@ -750,4 +750,24 @@ sequenceDiagram
     D-->>F: {tabla: columnas, filas}
     F->>F: datos/*.csv + consorcio_completo.json + comprobantes/ + LEEME.txt
     F-->>A: exportacion_<consorcio>_<fecha>.zip
+```
+
+### 9.6 Respaldo PostgreSQL
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Admin
+    participant F as app.py (/backup-bd)
+    participant W as Trabajo en segundo plano
+    participant P as pg_dump
+    participant D as Carpeta privada
+    A->>F: Confirma generar respaldo
+    F->>F: _require_admin
+    F->>W: Inicia trabajo y audita solicitud
+    W->>P: pg_dump public, custom, sin owner ni ACL
+    P-->>D: Archivo .dump privado
+    W->>F: Actualiza estado del trabajo
+    A->>F: Descarga autenticada
+    F-->>A: archivo .dump
 ```

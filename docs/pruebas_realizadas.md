@@ -5,6 +5,33 @@ Las más recientes van primero. Los scripts para repetirlas están en [`pruebas/
 
 ---
 
+## Respaldo PostgreSQL `/backup-bd` (11/12/2026)
+
+Ejecutado sólo contra la base local `127.0.0.1:54322/consorcio_pruebas`, con `pg_dump` y `pg_restore`
+**17.12**. No se usó ni se contactó la base de producción. Comando reproducible, sin publicar la URL ni
+credenciales:
+
+```bash
+DATABASE_URL='[URL local de prueba]' python pruebas/probar_backup_bd.py
+```
+
+Salida: **14 OK, 0 con falla**. `pg_restore --list` leyó **299** entradas. El dump se restauró en una
+base nueva vacía y los conteos de las **31 tablas** de `public` coincidieron con el origen (**291 filas**
+en total).
+
+| Caso | Esperado | Resultado |
+|---|---|---|
+| Usuario no administrador | Rechazo de `/backup-bd` | ✅ 302 |
+| Administrador | Pantalla y confirmación explícita | ✅ 200 + formulario POST |
+| Ejecución | Trabajo en segundo plano y dump privado | ✅ LISTO |
+| Descarga | Sólo administrador, sin contraseña en cabeceras | ✅ admin 200, no admin 302 |
+| `pg_restore --list` | Lee el dump sin error | ✅ 0 (299 entradas) |
+| Restauración | Restaura en base nueva vacía | ✅ 0 |
+| Conteos por tabla `public` | Iguales a origen | ✅ 31/31 (291 filas) |
+| Auditoría | Solicitud registrada | ✅ |
+
+---
+
 ## Entorno de pruebas
 
 | Item | Valor |

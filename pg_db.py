@@ -2908,6 +2908,23 @@ def limpiar_contexto_auditoria():
     _tls.audit = None
 
 
+def registrar_evento_auditoria(accion: str, descripcion: str, datos: dict | None = None):
+    """Registra una operación sin modificar tablas de negocio.
+
+    Los respaldos son deliberadamente de sólo lectura, por lo que no disparan
+    los triggers de auditoría. Este registro conserva quién lo solicitó sin
+    almacenar secretos ni datos del dump.
+    """
+    ctx = getattr(_tls, "audit", {}) or {}
+    _exec(
+        """INSERT INTO audit_log (op_id, tabla, accion, datos_despues, usuario_email,
+                                  consorcio_id, descripcion)
+           VALUES (%s, 'backup_bd', %s, %s, %s, %s, %s)""",
+        (ctx.get("op", uuid.uuid4().hex), accion, psycopg2.extras.Json(datos or {}),
+         ctx.get("usuario", ""), _cid(), (descripcion or "")[:300]),
+    )
+
+
 def _aplicar_contexto_auditoria(c):
     ctx = getattr(_tls, "audit", None)
     if not ctx:

@@ -240,15 +240,32 @@ def crear_checkpoint(descripcion: str = "") -> dict:
 
 ```dockerfile
 # Dockerfile
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 WORKDIR /app
 
-# Dependencias del sistema (para Pillow y ReportLab)
+# Repositorio oficial PostgreSQL para instalar el cliente 17 en Bookworm.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    gnupg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+       | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+       > /etc/apt/sources.list.d/pgdg.list \
+    && rm -rf /var/lib/apt/lists/*
+
+# Dependencias del sistema (para Pillow, ReportLab y el dump PostgreSQL).
+# El servidor usa PostgreSQL 17: pg_dump/pg_restore deben ser de la misma
+# versión mayor o posterior que el servidor.
 RUN apt-get update && apt-get install -y \
     libgl1-mesa-glx \
     libglib2.0-0 \
+    postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
+
+# Verificar durante la construcción: debe informar pg_dump (PostgreSQL) 17.x.
+RUN pg_dump --version
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
