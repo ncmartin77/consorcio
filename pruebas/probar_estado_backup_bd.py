@@ -1,0 +1,109 @@
+"""Verifica recuperación de estado de backup sin abrir conexión a PostgreSQL.
+
+Un proceso escribe el JSON privado y termina; otro proceso independiente lo
+consulta. Así se cubre el caso real de que el worker que inició el dump muera.
+"""
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+RAIZ = Path(__file__).resolve().parents[1]
+JOB_MUERTO = "estado_backup_pid_muerto_01"
+JOB_LISTO = "estado_backup_listo_01"
+
+_ESCRIBIR = r"""
+import os
+import sys
+from pathlib import Path
+
+import app
+
+ruta_base = Path(sys.argv[1])
+job_id = sys.argv[2]
+estado = sys.argv[3]
+app._BACKUPS_BD_DIR = ruta_base
+ruta_base.mkdir(mode=0o700, parents=True, exist_ok=True)
+ruta = ruta_base / (job_id + ".dump")
+if estado == "LISTO":
+    ruta.write_bytes(b"dump de prueba")
+else:
+    ruta.with_suffix(".part").write_bytes(b"parcial de prueba")
+app._guardar_job_backup_bd(job_id, {
+    "estado": estado,
+    "consorcio_id": "prueba",
+    "archivo": ruta.name,
+    "bytes": 0,
+    "pid": os.getpid(),
+    "pid_identidad": app._identidad_proceso(os.getpid()),
+})
+"""
+
+_CONSULTAR = r"""
+import json
+import sys
+from pathlib import Path
+
+import app
+
+app._BACKUPS_BD_DIR = Path(sys.argv[1])
+job = app._job_backup_bd(sys.argv[2])
+print(json.dumps({"estado": job.get("estado"), "bytes": job.get("bytes")}))
+"""
+
+
+def _entorno_sin_base():
+    """La prueba no necesita ni permite una URL de base de datos."""
+    entorno = os.environ.copy()
+    entorno.pop("DATABASE_URL", None)
+    return entorno
+
+
+def _correr(codigo, *argumentos):
+    return subprocess.run(
+        [sys.executable, "-c", codigo, *map(str, argumentos)],
+        cwd=RAIZ,
+        env=_entorno_sin_base(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+
+
+def _afirmar(etiqueta, condicion):
+    if not condicion:
+        raise AssertionError(etiqueta)
+    print(f"OK  {etiqueta}")
+
+
+with tempfile.TemporaryDirectory(prefix="consorcio-estado-backup-", dir="/tmp") as temporal:
+    carpeta = Path(temporal)
+
+    escritor = _correr(_ESCRIBIR, carpeta, JOB_MUERTO, "EN_CURSO")
+    _afirmar("escritor de estado termina", escritor.returncode == 0)
+    lector = _correr(_CONSULTAR, carpeta, JOB_MUERTO)
+    _afirmar("lector de otro proceso termina", lector.returncode == 0)
+    resultado = json.loads(lector.stdout)
+    ruta_estado = carpeta / f"{JOB_MUERTO}.json"
+    estado_disco = json.loads(ruta_estado.read_text(encoding="utf-8"))
+    _afirmar("PID muerto pasa a ERROR desde otro proceso", resultado["estado"] == "ERROR")
+    _afirmar("estado ERROR queda persistido", estado_disco["estado"] == "ERROR")
+    _afirmar("se elimina el .part del trabajo interrumpido",
+              not (carpeta / f"{JOB_MUERTO}.part").exists())
+    _afirmar("JSON privado mantiene modo 0600", stat.S_IMODE(ruta_estado.stat().st_mode) == 0o600)
+
+    escritor_listo = _correr(_ESCRIBIR, carpeta, JOB_LISTO, "LISTO")
+    _afirmar("escritor de estado LISTO termina", escritor_listo.returncode == 0)
+    lector_listo = _correr(_CONSULTAR, carpeta, JOB_LISTO)
+    _afirmar("lector de LISTO termina", lector_listo.returncode == 0)
+    resultado_listo = json.loads(lector_listo.stdout)
+    _afirmar("dump ya LISTO no se altera", resultado_listo["estado"] == "LISTO")
+    _afirmar("dump LISTO se conserva", (carpeta / f"{JOB_LISTO}.dump").is_file())
+
+print("10 OK, 0 con falla")

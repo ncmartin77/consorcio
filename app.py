@@ -96,6 +96,7 @@ _BACKUPS_BD_DIR = Path(__file__).resolve().parent / "privado" / "backups_bd"
 _backups_bd_lock = threading.Lock()
 _PG_DUMP_MAJOR_REQUERIDO = 17
 _JOB_BACKUP_BD_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
+_ESTADOS_BACKUP_BD_EN_CURSO = {"PENDIENTE", "EN_CURSO", "EN_PROCESO"}
 
 
 def _ruta_estado_backup_bd(job_id: str):
@@ -112,7 +113,9 @@ def _guardar_job_backup_bd(job_id: str, job: dict):
         raise ValueError("ID de trabajo inválido")
     # ruta nunca se persiste como path absoluto: el archivo debe permanecer dentro
     # de la carpeta privada aunque el JSON fuera corrupto o antiguo.
-    datos = {k: job[k] for k in ("estado", "consorcio_id", "bytes", "archivo", "pid") if k in job}
+    datos = {k: job[k] for k in (
+        "estado", "consorcio_id", "bytes", "archivo", "pid", "pid_identidad",
+    ) if k in job}
     temporal = ruta_estado.with_name(f".{ruta_estado.name}.{secrets.token_hex(8)}.tmp")
     try:
         with open(temporal, "x", encoding="utf-8") as archivo:
@@ -144,26 +147,61 @@ def _leer_job_backup_bd(job_id: str):
     return job
 
 
-def _proceso_activo(pid):
+def _identidad_proceso(pid):
+    """Identifica una instancia de proceso Linux para detectar reutilización de PID.
+
+    La identidad combina el boot id con el instante de inicio que expone /proc.
+    Si /proc no está disponible, quien consulta conserva la comprobación portable
+    de existencia del PID.
+    """
     try:
-        os.kill(int(pid), 0)
-    except (TypeError, ValueError, ProcessLookupError):
+        pid = int(pid)
+        if pid <= 0:
+            return None
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as archivo:
+            # El nombre del proceso puede incluir espacios o paréntesis; el último
+            # ')' separa de forma segura los campos numéricos restantes.
+            campos = archivo.read().rsplit(")", 1)[1].split()
+        with open("/proc/sys/kernel/random/boot_id", encoding="utf-8") as archivo:
+            boot_id = archivo.read().strip()
+        # campos[0] es state (campo 3); starttime es el campo 22.
+        inicio = campos[19]
+        return f"{boot_id}:{inicio}" if boot_id and inicio else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _proceso_activo(pid, identidad_esperada=None):
+    try:
+        pid = int(pid)
+        if pid <= 0:
+            return False
+        os.kill(pid, 0)
+    except (TypeError, ValueError, OverflowError, ProcessLookupError):
         return False
     except PermissionError:
-        return True
+        # Si no se puede señalizar el proceso pero /proc permite identificarlo,
+        # igual se puede detectar que el PID fue reutilizado por otro proceso.
+        identidad_actual = _identidad_proceso(pid) if identidad_esperada else None
+        return not identidad_actual or identidad_actual == identidad_esperada
+    if identidad_esperada:
+        identidad_actual = _identidad_proceso(pid)
+        if identidad_actual and identidad_actual != identidad_esperada:
+            return False
     return True
 
 
 def _recuperar_job_interrumpido(job_id: str, job: dict):
     """Cierra un trabajo cuyo worker murió, sin perder un dump ya finalizado."""
-    if job.get("estado") != "EN_PROCESO" or _proceso_activo(job.get("pid")):
+    estado = job.get("estado")
+    if estado == "LISTO":
+        return job
+    if (estado not in _ESTADOS_BACKUP_BD_EN_CURSO
+            or _proceso_activo(job.get("pid"), job.get("pid_identidad"))):
         return job
     ruta = job["ruta"]
-    if ruta.is_file():
-        job.update(estado="LISTO", bytes=ruta.stat().st_size)
-    else:
-        ruta.with_suffix(".part").unlink(missing_ok=True)
-        job.update(estado="ERROR", bytes=0)
+    ruta.with_suffix(".part").unlink(missing_ok=True)
+    job.update(estado="ERROR", bytes=0)
     _guardar_job_backup_bd(job_id, job)
     return job
 
@@ -2980,6 +3018,7 @@ def generar_backup_bd():
             _guardar_job_backup_bd(job_id, {
                 "estado": "EN_PROCESO", "consorcio_id": cid, "archivo": ruta.name,
                 "bytes": 0, "pid": os.getpid(),
+                "pid_identidad": _identidad_proceso(os.getpid()),
             })
         db.registrar_evento_auditoria("BACKUP_BD_SOLICITADO", "Respaldo de base de datos solicitado", {})
         hilo = threading.Thread(
