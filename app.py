@@ -95,6 +95,9 @@ _ADMIN_ENDPOINTS = {"admin_usuarios", "admin_toggle_activo", "admin_toggle_admin
 _BACKUPS_BD_DIR = Path(__file__).resolve().parent / "privado" / "backups_bd"
 _backups_bd_lock = threading.Lock()
 _PG_DUMP_MAJOR_REQUERIDO = 17
+# Un dump de producción puede ser grande; media hora evita dejar un worker y un
+# trabajo EN_PROCESO indefinidamente si la conexión o pg_dump quedan colgados.
+_PG_DUMP_TIMEOUT_SEGUNDOS = 30 * 60
 _JOB_BACKUP_BD_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 _ESTADOS_BACKUP_BD_EN_CURSO = {"PENDIENTE", "EN_CURSO", "EN_PROCESO"}
 
@@ -200,6 +203,13 @@ def _recuperar_job_interrumpido(job_id: str, job: dict):
             or _proceso_activo(job.get("pid"), job.get("pid_identidad"))):
         return job
     ruta = job["ruta"]
+    # El .dump sólo aparece después de que pg_dump terminó correctamente y el
+    # worker hizo os.replace(). Si murió antes de persistir LISTO, recuperar el
+    # estado permite descargarlo y evita dejar datos personales huérfanos.
+    if ruta.is_file():
+        job.update(estado="LISTO", bytes=ruta.stat().st_size)
+        _guardar_job_backup_bd(job_id, job)
+        return job
     ruta.with_suffix(".part").unlink(missing_ok=True)
     job.update(estado="ERROR", bytes=0)
     _guardar_job_backup_bd(job_id, job)
@@ -286,7 +296,8 @@ def _ejecutar_backup_bd(job_id: str, config_pg, ruta_final: Path):
             raise RuntimeError("cliente pg_dump incompatible o ausente")
         resultado = subprocess.run(comando, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                   text=True, check=False)
+                                   text=True, check=False,
+                                   timeout=_PG_DUMP_TIMEOUT_SEGUNDOS)
         if resultado.returncode:
             app.logger.error("[backup-bd] pg_dump falló (código %s): %s", resultado.returncode,
                              _sanear_error_pg_dump(resultado.stderr, env.get("PGPASSWORD", "")))
@@ -300,7 +311,6 @@ def _ejecutar_backup_bd(job_id: str, config_pg, ruta_final: Path):
             _guardar_job_backup_bd(job_id, job)
     except Exception as exc:
         ruta_parcial.unlink(missing_ok=True)
-        ruta_final.unlink(missing_ok=True)
         app.logger.error("[backup-bd] no se pudo crear el respaldo: %s",
                          _sanear_error_pg_dump(exc, env.get("PGPASSWORD", "")))
         with _backups_bd_lock:
