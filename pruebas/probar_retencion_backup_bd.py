@@ -81,6 +81,52 @@ with tempfile.TemporaryDirectory(prefix="consorcio-retencion-backup-", dir="/tmp
             respuesta.close()
         afirmar("descarga abortada conserva el dump", (carpeta / archivo_abortado).exists())
         afirmar("descarga abortada conserva su JSON", (carpeta / f"{abortado}.json").exists())
+
+        parcial = "retencion_rango_0001"
+        archivo_parcial = "rango.dump"
+        contenido_parcial = b"x" * 100_000
+        (carpeta / archivo_parcial).write_bytes(contenido_parcial)
+        guardar(parcial, "LISTO", archivo_parcial, listo_en=ahora)
+        with app.app.test_request_context(
+                f"/backup-bd/descargar/{parcial}", headers={"Range": "bytes=0-99"}):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(parcial)
+            afirmar("Range responde 206", respuesta.status_code == 206)
+            afirmar("Range entrega sólo el tramo pedido", b"".join(respuesta.response) == contenido_parcial[:100])
+            respuesta.close()
+        afirmar("Range no elimina el dump", (carpeta / archivo_parcial).exists())
+        afirmar("Range no elimina su JSON", (carpeta / f"{parcial}.json").exists())
+
+        head = "retencion_head_00001"
+        archivo_head = "head.dump"
+        (carpeta / archivo_head).write_bytes(b"head")
+        guardar(head, "LISTO", archivo_head, listo_en=ahora)
+        with app.app.test_request_context(f"/backup-bd/descargar/{head}", method="HEAD"):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(head)
+            afirmar("HEAD responde correctamente (200)", respuesta.status_code == 200)
+            respuesta.close()
+        afirmar("HEAD no elimina el dump", (carpeta / archivo_head).exists())
+        afirmar("HEAD no elimina su JSON", (carpeta / f"{head}.json").exists())
+
+        no_modificado = "retencion_304_000001"
+        archivo_no_modificado = "no_modificado.dump"
+        (carpeta / archivo_no_modificado).write_bytes(b"etag")
+        guardar(no_modificado, "LISTO", archivo_no_modificado, listo_en=ahora)
+        with app.app.test_request_context(f"/backup-bd/descargar/{no_modificado}"):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(no_modificado)
+            etag = respuesta.headers.get("ETag")
+            respuesta.close()
+        afirmar("descarga condicional incluye ETag", bool(etag))
+        with app.app.test_request_context(
+                f"/backup-bd/descargar/{no_modificado}", headers={"If-None-Match": etag}):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(no_modificado)
+            afirmar("If-None-Match responde 304", respuesta.status_code == 304)
+            respuesta.close()
+        afirmar("304 no elimina el dump", (carpeta / archivo_no_modificado).exists())
+        afirmar("304 no elimina su JSON", (carpeta / f"{no_modificado}.json").exists())
     finally:
         app._require_admin = require_admin_original
 
@@ -120,4 +166,4 @@ afirmar("aviso indica todos los consorcios", "todos los consorcios" in plantilla
 afirmar("aviso indica datos personales", "datos personales" in plantilla)
 afirmar("aviso indica retención de 24 horas", "24 horas" in plantilla)
 
-print("20 OK, 0 con falla")
+print("31 OK, 0 con falla")

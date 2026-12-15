@@ -304,7 +304,23 @@ def _eliminar_job_descargado_backup_bd(job_id: str):
             _eliminar_archivo_backup_bd(ruta_estado)
 
 
-def _iterar_descarga_exitosa_backup_bd(iterable, job_id: str):
+def _cierre_iterable_backup_bd(iterable):
+    """Devuelve un cierre idempotente para el iterable que sirve el dump."""
+    cerrado = False
+
+    def cerrar():
+        nonlocal cerrado
+        if cerrado:
+            return
+        cerrado = True
+        cierre = getattr(iterable, "close", None)
+        if callable(cierre):
+            cierre()
+
+    return cerrar
+
+
+def _iterar_descarga_exitosa_backup_bd(iterable, job_id: str, cerrar_iterable):
     """Entrega un dump y lo retira sólo si el iterable termina normalmente.
 
     ``Response.close()`` también se invoca al cortar una conexión. Por eso la
@@ -319,6 +335,11 @@ def _iterar_descarga_exitosa_backup_bd(iterable, job_id: str):
         raise
     else:
         _eliminar_job_descargado_backup_bd(job_id)
+    finally:
+        # FileWrapper.close() cierra también el archivo abierto por send_file.
+        # El callback de la respuesta usa el mismo cierre para cubrir una
+        # respuesta cerrada antes de que este generador llegue a iniciarse.
+        cerrar_iterable()
 
 
 def _version_pg_dump():
@@ -3171,7 +3192,16 @@ def descargar_backup_bd(job_id):
     respuesta = send_file(job["ruta"], mimetype="application/octet-stream", as_attachment=True,
                           download_name="respaldo_bd_public.dump")
     respuesta.headers["Cache-Control"] = "no-store"
-    respuesta.response = _iterar_descarga_exitosa_backup_bd(respuesta.response, job_id)
+    # Una respuesta parcial (206), condicional (304) o HEAD no entrega el
+    # archivo completo. Mantiene el dump para la retención habitual.
+    if (request.method == "GET" and not request.headers.get("Range")
+            and respuesta.status_code == 200):
+        cerrar_iterable = _cierre_iterable_backup_bd(respuesta.response)
+        respuesta.response = _iterar_descarga_exitosa_backup_bd(
+            respuesta.response, job_id, cerrar_iterable)
+        # Un generador que nunca se inició no ejecuta su finally al cerrarse.
+        # Este callback cierra el FileWrapper en ese caso.
+        respuesta.call_on_close(cerrar_iterable)
     return respuesta
 
 
