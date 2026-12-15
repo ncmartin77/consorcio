@@ -9,6 +9,7 @@ import json
 import secrets
 import subprocess
 import threading
+import time
 import hmac as _hmac_mod
 import hashlib
 import calendar as _cal
@@ -98,6 +99,7 @@ _PG_DUMP_MAJOR_REQUERIDO = 17
 # Un dump de producción puede ser grande; media hora evita dejar un worker y un
 # trabajo EN_PROCESO indefinidamente si la conexión o pg_dump quedan colgados.
 _PG_DUMP_TIMEOUT_SEGUNDOS = 30 * 60
+_RETENCION_BACKUP_BD_SEGUNDOS = 24 * 60 * 60
 _JOB_BACKUP_BD_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 _ESTADOS_BACKUP_BD_EN_CURSO = {"PENDIENTE", "EN_CURSO", "EN_PROCESO"}
 
@@ -117,7 +119,7 @@ def _guardar_job_backup_bd(job_id: str, job: dict):
     # ruta nunca se persiste como path absoluto: el archivo debe permanecer dentro
     # de la carpeta privada aunque el JSON fuera corrupto o antiguo.
     datos = {k: job[k] for k in (
-        "estado", "consorcio_id", "bytes", "archivo", "pid", "pid_identidad",
+        "estado", "consorcio_id", "bytes", "archivo", "pid", "pid_identidad", "listo_en",
     ) if k in job}
     temporal = ruta_estado.with_name(f".{ruta_estado.name}.{secrets.token_hex(8)}.tmp")
     try:
@@ -207,13 +209,99 @@ def _recuperar_job_interrumpido(job_id: str, job: dict):
     # worker hizo os.replace(). Si murió antes de persistir LISTO, recuperar el
     # estado permite descargarlo y evita dejar datos personales huérfanos.
     if ruta.is_file():
-        job.update(estado="LISTO", bytes=ruta.stat().st_size)
+        datos_ruta = ruta.stat()
+        job.update(estado="LISTO", bytes=datos_ruta.st_size, listo_en=datos_ruta.st_mtime)
         _guardar_job_backup_bd(job_id, job)
         return job
     ruta.with_suffix(".part").unlink(missing_ok=True)
     job.update(estado="ERROR", bytes=0)
     _guardar_job_backup_bd(job_id, job)
     return job
+
+
+def _eliminar_archivo_backup_bd(ruta: Path):
+    """Elimina sólo un artefacto directo de la carpeta privada de backups."""
+    if ruta.parent != _BACKUPS_BD_DIR:
+        return
+    try:
+        ruta.unlink(missing_ok=True)
+    except OSError:
+        app.logger.warning("[backup-bd] no se pudo eliminar un artefacto vencido")
+
+
+def _limpiar_backups_bd(ahora=None):
+    """Aplica la retención de 24 h y elimina artefactos sin un trabajo vigente.
+
+    Se ejecuta bajo el mismo lock que actualiza los JSON para no retirar el
+    parcial de un worker local mientras éste lo está escribiendo. ``ahora`` es
+    inyectable para la prueba aislada, sin depender del reloj del sistema.
+    """
+    momento = time.time() if ahora is None else ahora
+    with _backups_bd_lock:
+        try:
+            entradas = list(_BACKUPS_BD_DIR.iterdir())
+        except OSError:
+            return
+
+        dumps_vigentes = set()
+        parciales_en_curso = set()
+        for estado_ruta in (ruta for ruta in entradas if ruta.suffix == ".json"):
+            job_id = estado_ruta.stem
+            job = _leer_job_backup_bd(job_id)
+            if not job:
+                # Un JSON ilegible tampoco puede justificar conservar datos.
+                _eliminar_archivo_backup_bd(estado_ruta)
+                continue
+
+            job = _recuperar_job_interrumpido(job_id, job)
+            estado = job.get("estado")
+            ruta_dump = job["ruta"]
+            ruta_parcial = ruta_dump.with_suffix(".part")
+            if estado in _ESTADOS_BACKUP_BD_EN_CURSO:
+                dumps_vigentes.add(ruta_dump.name)
+                parciales_en_curso.add(ruta_parcial.name)
+                continue
+
+            if estado == "LISTO":
+                try:
+                    listo_en = float(job.get("listo_en"))
+                except (TypeError, ValueError):
+                    # Compatibilidad con estados creados antes de registrar el
+                    # instante LISTO: su mtime es el límite más conservador.
+                    try:
+                        listo_en = estado_ruta.stat().st_mtime
+                    except OSError:
+                        listo_en = 0
+                if momento - listo_en < _RETENCION_BACKUP_BD_SEGUNDOS:
+                    dumps_vigentes.add(ruta_dump.name)
+                    continue
+
+            # ERROR, LISTO vencido o un estado desconocido: no se conserva el
+            # dump ni su JSON privado.
+            _eliminar_archivo_backup_bd(ruta_dump)
+            _eliminar_archivo_backup_bd(ruta_parcial)
+            _eliminar_archivo_backup_bd(estado_ruta)
+
+        # Un dump sin JSON asociado (o cuyo JSON acabó de vencerse) y un .part
+        # que no pertenece a un trabajo en curso nunca deben permanecer.
+        for ruta in entradas:
+            if ruta.suffix == ".dump" and ruta.name not in dumps_vigentes:
+                _eliminar_archivo_backup_bd(ruta)
+            elif ruta.suffix == ".part" and ruta.name not in parciales_en_curso:
+                _eliminar_archivo_backup_bd(ruta)
+
+
+def _eliminar_job_descargado_backup_bd(job_id: str):
+    """Retira el dump sólo después de que Flask cierre una descarga exitosa."""
+    with _backups_bd_lock:
+        job = _leer_job_backup_bd(job_id)
+        if not job or job.get("estado") != "LISTO":
+            return
+        _eliminar_archivo_backup_bd(job["ruta"])
+        _eliminar_archivo_backup_bd(job["ruta"].with_suffix(".part"))
+        ruta_estado = _ruta_estado_backup_bd(job_id)
+        if ruta_estado:
+            _eliminar_archivo_backup_bd(ruta_estado)
 
 
 def _version_pg_dump():
@@ -307,7 +395,8 @@ def _ejecutar_backup_bd(job_id: str, config_pg, ruta_final: Path):
             job = _leer_job_backup_bd(job_id)
             if not job:
                 raise RuntimeError("estado de trabajo no encontrado")
-            job.update(estado="LISTO", bytes=ruta_final.stat().st_size, pid=os.getpid())
+            job.update(estado="LISTO", bytes=ruta_final.stat().st_size, pid=os.getpid(),
+                       listo_en=time.time())
             _guardar_job_backup_bd(job_id, job)
     except Exception as exc:
         ruta_parcial.unlink(missing_ok=True)
@@ -2981,6 +3070,7 @@ def backup_bd():
     block = _require_admin()
     if block:
         return block
+    _limpiar_backups_bd()
     job = _job_backup_bd(request.args.get("job", ""))
     if job and job.get("consorcio_id") != session.get("consorcio_id"):
         job = {}
@@ -3021,6 +3111,7 @@ def generar_backup_bd():
             _BACKUPS_BD_DIR.chmod(0o700)
         except OSError:
             pass
+        _limpiar_backups_bd()
         job_id = secrets.token_urlsafe(24)
         fecha = datetime.now().strftime("%Y%m%d_%H%M%S")
         ruta = _BACKUPS_BD_DIR / f"backup_bd_{cid}_{fecha}_{job_id}.dump"
@@ -3055,6 +3146,7 @@ def descargar_backup_bd(job_id):
     block = _require_admin()
     if block:
         return block
+    _limpiar_backups_bd()
     job = _job_backup_bd(job_id)
     if (not job or job.get("consorcio_id") != session.get("consorcio_id")
             or job.get("estado") != "LISTO" or not job.get("ruta", Path()).is_file()):
@@ -3062,6 +3154,7 @@ def descargar_backup_bd(job_id):
     respuesta = send_file(job["ruta"], mimetype="application/octet-stream", as_attachment=True,
                           download_name="respaldo_bd_public.dump")
     respuesta.headers["Cache-Control"] = "no-store"
+    respuesta.call_on_close(lambda: _eliminar_job_descargado_backup_bd(job_id))
     return respuesta
 
 

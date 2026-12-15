@@ -32,7 +32,7 @@
 <div class="card">
   <div class="card-body">
     <h5 class="card-title">Generar un respaldo PostgreSQL</h5>
-    <p class="card-text">Ejecuta un dump completo del esquema público. La operación es de solo lectura y la solicitud queda registrada en el Log de Movimientos.</p>
+    <p class="card-text">Ejecuta un dump completo del esquema público de todos los consorcios. Contiene datos personales y se conserva por un máximo de 24 horas desde que queda listo, o menos si se descarga correctamente. La operación es de solo lectura y la solicitud queda registrada en el Log de Movimientos.</p>
     <form method="POST" action="{{ url_for('generar_backup_bd') }}">
       <input type="hidden" name="confirmar" value="si">
       <button type="submit" class="btn btn-primary">

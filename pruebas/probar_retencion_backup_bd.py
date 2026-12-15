@@ -1,0 +1,97 @@
+"""Prueba aislada de la retención de backups, sin conexión a PostgreSQL."""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+# No se importa .env.local ni se entrega DATABASE_URL a app.
+os.environ.pop("DATABASE_URL", None)
+sys.path.insert(0, str(RAIZ))
+import app
+
+
+def afirmar(etiqueta, condicion):
+    if not condicion:
+        raise AssertionError(etiqueta)
+    print(f"OK  {etiqueta}")
+
+
+def guardar(job_id, estado, nombre, **extras):
+    job = {
+        "estado": estado,
+        "consorcio_id": "prueba",
+        "archivo": nombre,
+        "bytes": 7,
+        **extras,
+    }
+    app._guardar_job_backup_bd(job_id, job)
+
+
+with tempfile.TemporaryDirectory(prefix="consorcio-retencion-backup-", dir="/tmp") as temporal:
+    carpeta = Path(temporal)
+    app._BACKUPS_BD_DIR = carpeta
+    ahora = 2_000_000_000
+
+    descargado = "retencion_descarga_001"
+    archivo_descargado = "descarga.dump"
+    (carpeta / archivo_descargado).write_bytes(b"prueba")
+    guardar(descargado, "LISTO", archivo_descargado, listo_en=ahora)
+    # La ruta real registra su callback de cierre; no requiere base porque el
+    # control de administrador se sustituye sólo dentro de esta prueba aislada.
+    require_admin_original = app._require_admin
+    app._require_admin = lambda: None
+    try:
+        # El contexto invoca la vista real sin los before_request que autentican
+        # contra PostgreSQL; no se abre ninguna conexión.
+        with app.app.test_request_context(f"/backup-bd/descargar/{descargado}"):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(descargado)
+            afirmar(f"descarga autorizada responde correctamente ({respuesta.status_code})",
+                    respuesta.status_code == 200)
+            afirmar("descarga conserva Cache-Control no-store",
+                    respuesta.headers.get("Cache-Control") == "no-store")
+            respuesta.close()  # simula el cierre luego de entregar el archivo.
+    finally:
+        app._require_admin = require_admin_original
+    afirmar("descarga exitosa elimina el dump", not (carpeta / archivo_descargado).exists())
+    afirmar("descarga exitosa elimina su JSON", not (carpeta / f"{descargado}.json").exists())
+
+    vencido = "retencion_vencido_001"
+    archivo_vencido = "vencido.dump"
+    (carpeta / archivo_vencido).write_bytes(b"prueba")
+    guardar(vencido, "LISTO", archivo_vencido,
+            listo_en=ahora - app._RETENCION_BACKUP_BD_SEGUNDOS)
+    app._limpiar_backups_bd(ahora=ahora)
+    afirmar("24 horas elimina el dump LISTO", not (carpeta / archivo_vencido).exists())
+    afirmar("24 horas elimina el JSON LISTO", not (carpeta / f"{vencido}.json").exists())
+
+    en_curso = "retencion_en_curso_01"
+    archivo_curso = "en_curso.dump"
+    (carpeta / archivo_curso).write_bytes(b"prueba")
+    (carpeta / "en_curso.part").write_bytes(b"prueba")
+    guardar(en_curso, "EN_PROCESO", archivo_curso,
+            pid=os.getpid(), pid_identidad=app._identidad_proceso(os.getpid()))
+
+    error = "retencion_error_0001"
+    archivo_error = "error.dump"
+    (carpeta / archivo_error).write_bytes(b"prueba")
+    guardar(error, "ERROR", archivo_error)
+    (carpeta / "huerfano.dump").write_bytes(b"prueba")
+    (carpeta / "huerfano.part").write_bytes(b"prueba")
+    app._limpiar_backups_bd(ahora=ahora)
+
+    afirmar("no borra dump EN_PROCESO", (carpeta / archivo_curso).exists())
+    afirmar("no borra .part EN_PROCESO", (carpeta / "en_curso.part").exists())
+    afirmar("estado ERROR elimina dump", not (carpeta / archivo_error).exists())
+    afirmar("estado ERROR elimina JSON", not (carpeta / f"{error}.json").exists())
+    afirmar("dump sin JSON asociado se elimina", not (carpeta / "huerfano.dump").exists())
+    afirmar(".part sin trabajo en curso se elimina", not (carpeta / "huerfano.part").exists())
+
+plantilla = (RAIZ / "templates" / "backup_bd.html").read_text(encoding="utf-8").lower()
+afirmar("aviso indica todos los consorcios", "todos los consorcios" in plantilla)
+afirmar("aviso indica datos personales", "datos personales" in plantilla)
+afirmar("aviso indica retención de 24 horas", "24 horas" in plantilla)
+
+print("15 OK, 0 con falla")
