@@ -292,7 +292,7 @@ def _limpiar_backups_bd(ahora=None):
 
 
 def _eliminar_job_descargado_backup_bd(job_id: str):
-    """Retira el dump sólo después de que Flask cierre una descarga exitosa."""
+    """Retira el dump una vez entregado por completo al cliente."""
     with _backups_bd_lock:
         job = _leer_job_backup_bd(job_id)
         if not job or job.get("estado") != "LISTO":
@@ -302,6 +302,23 @@ def _eliminar_job_descargado_backup_bd(job_id: str):
         ruta_estado = _ruta_estado_backup_bd(job_id)
         if ruta_estado:
             _eliminar_archivo_backup_bd(ruta_estado)
+
+
+def _iterar_descarga_exitosa_backup_bd(iterable, job_id: str):
+    """Entrega un dump y lo retira sólo si el iterable termina normalmente.
+
+    ``Response.close()`` también se invoca al cortar una conexión. Por eso la
+    limpieza no puede estar en ``call_on_close``: sólo se hace al recibir el
+    ``StopIteration`` del iterable que sirve el archivo.
+    """
+    try:
+        yield from iterable
+    except BaseException:
+        # Al abortarse o cerrarse antes de terminar, ``GeneratorExit`` llega
+        # por aquí y el dump queda disponible hasta su retención normal.
+        raise
+    else:
+        _eliminar_job_descargado_backup_bd(job_id)
 
 
 def _version_pg_dump():
@@ -3154,7 +3171,7 @@ def descargar_backup_bd(job_id):
     respuesta = send_file(job["ruta"], mimetype="application/octet-stream", as_attachment=True,
                           download_name="respaldo_bd_public.dump")
     respuesta.headers["Cache-Control"] = "no-store"
-    respuesta.call_on_close(lambda: _eliminar_job_descargado_backup_bd(job_id))
+    respuesta.response = _iterar_descarga_exitosa_backup_bd(respuesta.response, job_id)
     return respuesta
 
 

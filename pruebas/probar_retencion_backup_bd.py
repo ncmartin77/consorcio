@@ -34,17 +34,18 @@ with tempfile.TemporaryDirectory(prefix="consorcio-retencion-backup-", dir="/tmp
     app._BACKUPS_BD_DIR = carpeta
     ahora = 2_000_000_000
 
-    descargado = "retencion_descarga_001"
-    archivo_descargado = "descarga.dump"
-    (carpeta / archivo_descargado).write_bytes(b"prueba")
-    guardar(descargado, "LISTO", archivo_descargado, listo_en=ahora)
-    # La ruta real registra su callback de cierre; no requiere base porque el
-    # control de administrador se sustituye sólo dentro de esta prueba aislada.
+    # La vista real no requiere base: se sustituye sólo el control de
+    # administrador dentro de esta prueba aislada.
     require_admin_original = app._require_admin
     app._require_admin = lambda: None
     try:
         # El contexto invoca la vista real sin los before_request que autentican
         # contra PostgreSQL; no se abre ninguna conexión.
+        descargado = "retencion_descarga_001"
+        archivo_descargado = "descarga.dump"
+        contenido_descargado = b"prueba"
+        (carpeta / archivo_descargado).write_bytes(contenido_descargado)
+        guardar(descargado, "LISTO", archivo_descargado, listo_en=ahora)
         with app.app.test_request_context(f"/backup-bd/descargar/{descargado}"):
             app.session["consorcio_id"] = "prueba"
             respuesta = app.descargar_backup_bd(descargado)
@@ -52,11 +53,36 @@ with tempfile.TemporaryDirectory(prefix="consorcio-retencion-backup-", dir="/tmp
                     respuesta.status_code == 200)
             afirmar("descarga conserva Cache-Control no-store",
                     respuesta.headers.get("Cache-Control") == "no-store")
-            respuesta.close()  # simula el cierre luego de entregar el archivo.
+            afirmar("descarga completa entrega el dump", b"".join(respuesta.response) == contenido_descargado)
+            respuesta.close()
+        afirmar("descarga exitosa elimina el dump", not (carpeta / archivo_descargado).exists())
+        afirmar("descarga exitosa elimina su JSON", not (carpeta / f"{descargado}.json").exists())
+
+        cierre_temprano = "retencion_cierre_temprano_001"
+        archivo_cierre_temprano = "cierre_temprano.dump"
+        (carpeta / archivo_cierre_temprano).write_bytes(b"prueba")
+        guardar(cierre_temprano, "LISTO", archivo_cierre_temprano, listo_en=ahora)
+        with app.app.test_request_context(f"/backup-bd/descargar/{cierre_temprano}"):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(cierre_temprano)
+            respuesta.close()
+        afirmar("cierre sin consumir conserva el dump", (carpeta / archivo_cierre_temprano).exists())
+        afirmar("cierre sin consumir conserva su JSON", (carpeta / f"{cierre_temprano}.json").exists())
+
+        abortado = "retencion_descarga_abortada_001"
+        archivo_abortado = "descarga_abortada.dump"
+        (carpeta / archivo_abortado).write_bytes(b"x" * 20_000)
+        guardar(abortado, "LISTO", archivo_abortado, listo_en=ahora)
+        with app.app.test_request_context(f"/backup-bd/descargar/{abortado}"):
+            app.session["consorcio_id"] = "prueba"
+            respuesta = app.descargar_backup_bd(abortado)
+            siguiente = iter(respuesta.response)
+            next(siguiente)
+            respuesta.close()
+        afirmar("descarga abortada conserva el dump", (carpeta / archivo_abortado).exists())
+        afirmar("descarga abortada conserva su JSON", (carpeta / f"{abortado}.json").exists())
     finally:
         app._require_admin = require_admin_original
-    afirmar("descarga exitosa elimina el dump", not (carpeta / archivo_descargado).exists())
-    afirmar("descarga exitosa elimina su JSON", not (carpeta / f"{descargado}.json").exists())
 
     vencido = "retencion_vencido_001"
     archivo_vencido = "vencido.dump"
@@ -94,4 +120,4 @@ afirmar("aviso indica todos los consorcios", "todos los consorcios" in plantilla
 afirmar("aviso indica datos personales", "datos personales" in plantilla)
 afirmar("aviso indica retención de 24 horas", "24 horas" in plantilla)
 
-print("15 OK, 0 con falla")
+print("20 OK, 0 con falla")
