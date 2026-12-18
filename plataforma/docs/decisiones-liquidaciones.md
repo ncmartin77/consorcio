@@ -54,11 +54,18 @@ creación.
   ser el primero del mes).
 - Un aporte es una `aplicacion` vigente —de origen `pago` o `credito`— a una `partida`
   de concepto `fondo_reserva`; toma la fecha y referencia del pago, y suma al saldo.
+- Se excluyen del libro los pagos cuyo `pagos.medio` es `bonificacion`. La exclusión
+  está implementada, pero su efecto sobre las bonificaciones de expensas sigue
+  **pendiente de decisión de main**.
 - Un gasto vigente con `financiacion = fondo_reserva` es un pago con el fondo; toma su
   período, resta al saldo y se identifica como `gasto:{id}`.
+- Si ese gasto es negativo (nota de crédito), su importe suma al saldo del fondo.
 - Las anulaciones de aplicaciones, pagos, partidas o gastos no forman parte del libro.
 - Aún no hay una fuente de datos para «otros ingresos»; se dejan explícitamente fuera,
   sin crear una tabla paralela.
+- Con `desde`, el saldo inicial es el acumulado hasta el día anterior a esa fecha; si el
+  rango no contiene movimientos, el saldo final conserva ese saldo acumulado.
+- El orden de los movimientos y sus saldos es determinista: fecha, `creado_en`, `id`.
 
 ---
 
