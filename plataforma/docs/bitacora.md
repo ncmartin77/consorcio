@@ -27,6 +27,22 @@ Documentos relacionados:
 - «Otros ingresos» queda fuera hasta que exista una fuente de datos; no se inventó una
   tabla de movimientos.
 
+### Carga aditiva B5 en la base compartida
+
+- Antes de escribir se generó y verificó el respaldo completo externo
+  `../backups/consorcios-pre-b5-20261218.sql` (285220 bytes).
+- Goose tenía registrada la versión 5, pero faltaban las columnas del libro de
+  fondo. Se aplicó únicamente su DDL equivalente e idempotente: las columnas
+  `fondo_saldo_inicial`, `fondo_saldo_inicial_fecha` y su constraint de fecha.
+- Se preservó la carga previa y, en una transacción, se agregaron sólo los
+  movimientos B5 ausentes: 5 liquidaciones, 5 cálculos, 108 partidas, 6 pagos
+  y 6 aplicaciones. No se insertaron ni modificaron maestros existentes.
+- Conteos finales: 2 consorcios, 42 unidades, 47 personas, 68 vínculos, 42
+  coeficientes, 29 gastos, 5 liquidaciones, 121 partidas, 6 pagos y 6
+  aplicaciones. Los coeficientes `GENERAL` de Edificio Brasil suman 100.000000.
+- Perú 376 quedó con saldo inicial de fondo `0.00` al `2026-09-01`; el libro no
+  tiene movimientos en esta fase. O2 siguió fuera de la carga.
+
 ---
 
 ## 12/11/2026
