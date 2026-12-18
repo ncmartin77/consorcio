@@ -82,7 +82,7 @@ try:
     activar(B)
     r = cliente.post("/obras/nueva", data={"descripcion": "Sin proveedor", "proveedor_tipo": "",
                                            "fecha": "2026-12-01", "financiacion": "EXPENSAS"})
-    chk("[BUG] Nueva obra sin proveedor: redirige (no 500)", 302, r.status_code)
+    chk("Nueva obra sin proveedor: redirige (no 500)", 302, r.status_code)
     # Para seguir, las obras se crean con un proveedor de nombre libre.
     SIN_PROV = {"proveedor_tipo": "nombre_libre", "proveedor_nombre": "(prov. obra)"}
 
@@ -91,7 +91,7 @@ try:
     obra_b = db.get_obras()[0]["id"]
     r = cliente.post(f"/obras/{obra_b}/editar", data={"descripcion": "Obra B", "fecha": "2026-12-01",
                      "estado": "PRESUPUESTANDO", "proveedor_tipo": "", "financiacion": "EXPENSAS"})
-    chk("[BUG] Editar obra eligiendo 'Sin proveedor': redirige (no 500)", 302, r.status_code)
+    chk("Editar obra eligiendo 'Sin proveedor': redirige (no 500)", 302, r.status_code)
     obra_b = db.get_obras()[0]["id"]
     post(f"/obras/{obra_b}/tareas/add", {"descripcion": "Tarea B"})
     tarea_b = db.get_tareas_obra(obra_b)[0]["id"]

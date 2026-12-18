@@ -3412,8 +3412,8 @@ def save_obra(data: dict) -> int:
                  fecha_adjudicacion=%s, fecha_inicio=%s, fecha_fin=%s, tasa_mora_especial=%s,
                  notas_asamblea=%s, notas=%s
                  WHERE id=%s AND consorcio_id=%s""",
-              (data.get("descripcion", "").strip(), fecha, estado, prov_id,
-               data.get("proveedor_nombre", "").strip() or None, tipo_costo,
+              ((data.get("descripcion") or "").strip(), fecha, estado, prov_id,
+               (data.get("proveedor_nombre") or "").strip() or None, tipo_costo,
                fin, fa, fi, ff, tasa,
                data.get("notas_asamblea", "").strip() or None,
                data.get("notas", "").strip() or None,
@@ -3425,11 +3425,11 @@ def save_obra(data: dict) -> int:
             fecha_adjudicacion, fecha_inicio, fecha_fin, tasa_mora_especial,
             notas_asamblea, notas)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
-    """, (_cid(), data.get("descripcion", "").strip(), fecha, estado, prov_id,
-          data.get("proveedor_nombre", "").strip() or None, tipo_costo,
+    """, (_cid(), (data.get("descripcion") or "").strip(), fecha, estado, prov_id,
+          (data.get("proveedor_nombre") or "").strip() or None, tipo_costo,
           fin, fa, fi, ff, tasa,
-          data.get("notas_asamblea", "").strip() or None,
-          data.get("notas", "").strip() or None))
+          (data.get("notas_asamblea") or "").strip() or None,
+          (data.get("notas") or "").strip() or None))
 
 
 def delete_obra(obra_id: int):

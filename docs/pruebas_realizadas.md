@@ -56,19 +56,21 @@ Docker (`127.0.0.1:54322`), creada con el esquema (sin datos) del backup del 03/
 consorcio base `28693516` sembrado a mano (admin id 1, 2 UF, gastos oct–dic, liquidación 2026-11 abierta). La prueba
 arma dos consorcios temporales (A y B) y los borra al final.
 
-**Corrida del 18/12/2026, código de la v11.29-1218 (commit de esta corrección):** **61/68 OK**. Los 7 que fallan son
-defectos conocidos, marcados `[BUG]` y sin corregir todavía. Regresión: `probar_seguridad.py` **23 OK, 0 con falla**
+**Corrida del 18/12/2026, código de la v11.30-1218:** **63/68 OK**. Los 5 que fallan son defectos conocidos, marcados
+`[BUG]` y sin corregir todavía. Regresión: `probar_seguridad.py` **23 OK, 0 con falla**
 (la nota del 09/12 decía 24; no lo investigué).
 
-Corrigidos en esta versión (y verificados por las filas [8] y [9] de la prueba):
+Corrigidos en v11.29-1218 (verificados por las filas [8] y [9] de la prueba):
 - Borrar una tarea con cotización contratada no recalculaba `obras.importe_total`. Ahora se recalcula desde las tareas
   contratadas (`pg_db.py`, `delete_tarea_obra`). Resultado: 150.000 → 100.000 → NULL.
 - `crear_plan_cuotas_obra` borraba las cuotas antes de validar el anticipo. Un anticipo ≥ total dejaba la obra sin plan.
   Ahora se valida antes de borrar (`pg_db.py`, `crear_plan_cuotas_obra`). Resultado: se rechaza con ValueError y el plan
   anterior (5 cuotas) queda intacto.
 
+Corregido en v11.30-1218: nueva obra y editar obra con "— Sin proveedor —" daban 500 (`save_obra` hacía
+`.strip()` sobre `None`). Ahora pasan los casos "Nueva obra sin proveedor" y "Editar obra eligiendo 'Sin proveedor'".
+
 Defectos abiertos (los `[BUG]` de la corrida):
-- Nueva obra y editar obra con "— Sin proveedor —" dan 500 (`save_obra` hace `.strip()` sobre `None`).
 - Contratar una segunda cotización de la misma tarea no desmarca la primera.
 - Quitar la primera deja la tarea sin proveedor y la segunda figura "Contratado".
 - Se puede borrar una cotización contratada por la ruta POST.
@@ -93,6 +95,7 @@ Defectos abiertos (los `[BUG]` de la corrida):
 | Borrar una tarea | sus cotizaciones pasan a nivel obra ("—") | ✅ |
 | Borrar tarea contratada (X 100.000 + Y 50.000) | importe_total 150.000 → 100.000 → NULL, en la base y en `get_obra` | ✅ (corregido) |
 | Anticipo mayor o igual al total | ValueError; el plan anterior (5 cuotas) queda intacto | ✅ (corregido) |
+| Nueva obra y editar obra con "Sin proveedor" | 302 (antes 500) | ✅ (corregido en v11.30-1218) |
 | Aislamiento: obra de B desde A (`get_obra`, `get_all_presupuestos_obra`, `get_obras`, GET) | `None` / `[]` / no aparece / 302 | ✅ |
 | Fila con `consorcio_id` de B en una obra de A; cotización de A con `tarea_id` de B | no aparece; no muestra ni modifica la tarea de B | ✅ |
 | Contratar o borrar desde A la cotización de B | sin efecto | ✅ |

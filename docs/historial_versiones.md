@@ -3,7 +3,7 @@
 **Proyecto:** App Flask + PostgreSQL (Supabase) para administración de consorcios  
 **Repositorio:** github.com/ncmartin77/consorcio  
 **Deploy:** Render.com  
-**Versión actual:** 11.29-1218
+**Versión actual:** 11.30-1218
 
 ---
 
@@ -333,6 +333,10 @@ Hasta la v3.x, el Fondo de Reserva se sumaba junto con los gastos ordinarios en 
 - `docs/memoria_claude/`: copia de las notas de memoria de Claude de la PC original (consorcio), con contraseñas, tokens y emails reemplazados por `***`.
 
 ---
+
+### v11.30-1218 — Obras: alta y edición sin proveedor
+
+- Nueva obra y editar obra con "— Sin proveedor —" ya no dan error 500 (`save_obra` en `pg_db.py`).
 
 ### v11.29-1218 — Obras: total al borrar tarea y validación de anticipo
 
