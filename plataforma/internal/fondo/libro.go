@@ -2,9 +2,11 @@
 package fondo
 
 import (
+	"bytes"
 	"sort"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/ncmartin77/consorcio/plataforma/internal/platform/fecha"
 	"github.com/shopspring/decimal"
 )
@@ -22,6 +24,7 @@ type MovimientoBase struct {
 	Referencia string
 	Importe    decimal.Decimal
 	CreadoEn   time.Time
+	ID         uuid.UUID
 }
 
 type Movimiento struct {
@@ -40,7 +43,7 @@ type Libro struct {
 	SaldoFinal   decimal.Decimal `json:"saldo_final"`
 }
 
-// Calcular ordena por fecha y creación, y aplica cada importe al saldo acumulado.
+// Calcular ordena por fecha, creación e id, y aplica cada importe al saldo acumulado.
 // Sin fecha de corte no existe un saldo inicial cargado: el libro comienza en cero.
 func Calcular(corte *fecha.Fecha, saldoInicial decimal.Decimal, bases []MovimientoBase) Libro {
 	if corte == nil {
@@ -53,7 +56,10 @@ func Calcular(corte *fecha.Fecha, saldoInicial decimal.Decimal, bases []Movimien
 		if bases[j].Fecha.Antes(bases[i].Fecha) {
 			return false
 		}
-		return bases[i].CreadoEn.Before(bases[j].CreadoEn)
+		if !bases[i].CreadoEn.Equal(bases[j].CreadoEn) {
+			return bases[i].CreadoEn.Before(bases[j].CreadoEn)
+		}
+		return bytes.Compare(bases[i].ID[:], bases[j].ID[:]) < 0
 	})
 
 	libro := Libro{FechaCorte: corte, SaldoInicial: saldoInicial, SaldoFinal: saldoInicial,

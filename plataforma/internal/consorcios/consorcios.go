@@ -109,9 +109,20 @@ func (s *Servicio) Rutas(r chi.Router) {
 					continue
 				}
 				movimientos = append(movimientos, fondo.MovimientoBase{Fecha: m.Fecha, Tipo: m.Tipo,
-					Concepto: m.Concepto, Referencia: m.Referencia, Importe: m.Importe, CreadoEn: m.CreadoEn})
+					Concepto: m.Concepto, Referencia: m.Referencia, Importe: m.Importe, CreadoEn: m.CreadoEn, ID: m.ID})
 			}
 			libro := fondo.Calcular(inicial.FondoSaldoInicialFecha, inicial.FondoSaldoInicial, movimientos)
+			// El saldo inicial de un rango es el acumulado hasta el día anterior a
+			// "desde". Así, los movimientos devueltos siempre explican la diferencia
+			// entre saldo inicial y saldo final, incluso si el rango queda vacío.
+			if desde != nil {
+				for _, m := range libro.Movimientos {
+					if !m.Fecha.Antes(*desde) {
+						break
+					}
+					libro.SaldoInicial = m.Saldo
+				}
+			}
 			filtrados := libro.Movimientos[:0]
 			for _, m := range libro.Movimientos {
 				if (desde == nil || !m.Fecha.Antes(*desde)) && (hasta == nil || !hasta.Antes(m.Fecha)) {

@@ -20,7 +20,8 @@ SELECT pa.fecha,
        pt.detalle AS concepto,
        pa.referencia,
        a.importe,
-       a.creado_en
+       a.creado_en,
+       a.id
   FROM aplicaciones a
   JOIN partidas pt ON pt.id = a.partida_id
   JOIN pagos pa ON pa.id = a.pago_id
@@ -30,17 +31,20 @@ SELECT pa.fecha,
    AND a.anulado_en IS NULL
    AND pt.anulado_en IS NULL
    AND pa.anulado_en IS NULL
+   AND pa.medio <> 'bonificacion'
 UNION ALL
 SELECT g.periodo AS fecha,
        'pago_con_fondo'::text AS tipo,
        g.concepto,
        'gasto:' || g.id::text AS referencia,
-       -abs(g.importe) AS importe,
-       g.creado_en
+       -g.importe AS importe,
+       g.creado_en,
+       g.id
   FROM gastos g
  WHERE g.consorcio_id = $1
    AND g.financiacion = 'fondo_reserva'
    AND g.anulado_en IS NULL
+ ORDER BY fecha, creado_en, id
 `
 
 type MovimientosFondoRow struct {
@@ -50,10 +54,13 @@ type MovimientosFondoRow struct {
 	Referencia string          `json:"referencia"`
 	Importe    decimal.Decimal `json:"importe"`
 	CreadoEn   time.Time       `json:"creado_en"`
+	ID         uuid.UUID       `json:"id"`
 }
 
-// Los aportes existen al aplicarse un pago (incluso desde saldo a favor); los gastos
-// del fondo son egresos. Las anulaciones de cualquiera de los documentos fuente no cuentan.
+// Los aportes existen al aplicarse un cobro (incluso desde saldo a favor); las
+// bonificaciones son ajustes contables de la emisión, no ingresos de dinero. Los gastos
+// del fondo son egresos (una nota de crédito negativa se convierte en un reintegro).
+// Las anulaciones de cualquiera de los documentos fuente no cuentan.
 func (q *Queries) MovimientosFondo(ctx context.Context, consorcioID uuid.UUID) ([]MovimientosFondoRow, error) {
 	rows, err := q.db.Query(ctx, movimientosFondo, consorcioID)
 	if err != nil {
@@ -70,6 +77,7 @@ func (q *Queries) MovimientosFondo(ctx context.Context, consorcioID uuid.UUID) (
 			&i.Referencia,
 			&i.Importe,
 			&i.CreadoEn,
+			&i.ID,
 		); err != nil {
 			return nil, err
 		}
