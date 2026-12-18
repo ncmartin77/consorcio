@@ -39,7 +39,7 @@ func (s *Servicio) Rutas(r chi.Router) {
 		if !ok {
 			return
 		}
-		api.Leer(w, r, s.pool, "consorcio", func(tx api.Tx) (dbq.Consorcio, error) {
+		api.Leer(w, r, s.pool, "consorcio", func(tx api.Tx) (dbq.ObtenerConsorcioRow, error) {
 			return tx.Q.ObtenerConsorcio(r.Context(), cid)
 		})
 	})

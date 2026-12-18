@@ -10,6 +10,25 @@ Documentos relacionados:
 
 ---
 
+## 18/12/2026
+
+### Carril B: libro del fondo de reserva
+
+**Qué se hizo**
+- Migración `00005_libro_fondo.sql`: saldo inicial y fecha de corte por consorcio, sin
+  cambios a las políticas RLS existentes.
+- Endpoint de consulta del libro y cálculo puro, con saldo acumulado y filtros de fecha.
+  Los aportes provienen de aplicaciones vigentes a partidas de fondo (pagos y créditos);
+  los egresos, de gastos financiados con el fondo. Las anulaciones no cuentan.
+- Pruebas unitarias del cálculo y una prueba HTTP con aportes, crédito, gastos, corte,
+  anulaciones y aislamiento entre administraciones.
+
+**Decisiones**
+- «Otros ingresos» queda fuera hasta que exista una fuente de datos; no se inventó una
+  tabla de movimientos.
+
+---
+
 ## 12/11/2026
 
 ### Carril B: etapa 3 en la base (liquidaciones y cuenta corriente)
