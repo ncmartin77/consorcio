@@ -31,7 +31,7 @@ agregar lo nuevo, tachar (borrar) lo resuelto.
 - [ ] **Revisar las reglas de implementación** del 12/11 con el usuario. Las decidí yo para poder avanzar; por ejemplo, que la deuda inicial no genere interés hasta la primera emisión.
 - [ ] **PDF de la liquidación** (worker) y de los recibos.
 - [ ] **Comparar contra el sistema actual** con datos reales (base `legado`). Requiere la migración de datos (B5); cada diferencia tiene que explicarse con una decisión.
-- [ ] **Libro del fondo de reserva** (saldo: inicial + aportes cobrados + otros ingresos − pagos con el fondo). Los gastos ya distinguen `financiacion = fondo_reserva`.
+- [x] **Libro del fondo de reserva** (migración `00005`, endpoint y pruebas, 18/12). Saldo: inicial + aportes cobrados − pagos con el fondo; otros ingresos quedan pendientes porque aún no tienen fuente de datos. Los gastos distinguen `financiacion = fondo_reserva`.
 - [ ] **Proveedores y facturas**: hoy el gasto tiene solo un texto `proveedor`. Faltan el ABM de proveedores, las facturas y el comprobante adjunto (Storage).
 - [ ] **Corregir errores de carga**: no hay "editar gasto". Se anula y se carga de nuevo.
 - [ ] **Listados y resúmenes**: estado de deuda del consorcio, cobranzas por período y caja.

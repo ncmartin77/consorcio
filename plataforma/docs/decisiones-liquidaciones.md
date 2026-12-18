@@ -42,6 +42,24 @@ La prueba clave de B3 (liquidar los mismos períodos que el sistema actual y com
 (decisión 4) o redondeo (decisión 7). Cada diferencia tiene que poder explicarse con
 una de estas decisiones. Si alguna no se explica, es un error.
 
+## Libro del fondo (18/12/2026)
+
+El libro se lee en `GET /api/v1/administraciones/{administracionID}/consorcios/{consorcioID}/libro-fondo`,
+con filtros opcionales `desde` y `hasta` (fechas `AAAA-MM-DD`, inclusivas). Su saldo es
+el saldo inicial de corte más los movimientos ordenados por fecha y, a igualdad, por
+creación.
+
+- El corte y el saldo inicial están en `consorcios`. Si no hay fecha de corte, el saldo
+  inicial del libro es cero; si la hay, solo entran movimientos desde ese día (que debe
+  ser el primero del mes).
+- Un aporte es una `aplicacion` vigente —de origen `pago` o `credito`— a una `partida`
+  de concepto `fondo_reserva`; toma la fecha y referencia del pago, y suma al saldo.
+- Un gasto vigente con `financiacion = fondo_reserva` es un pago con el fondo; toma su
+  período, resta al saldo y se identifica como `gasto:{id}`.
+- Las anulaciones de aplicaciones, pagos, partidas o gastos no forman parte del libro.
+- Aún no hay una fuente de datos para «otros ingresos»; se dejan explícitamente fuera,
+  sin crear una tabla paralela.
+
 ---
 
 ## Revisión del 10/11/2026: alineación con la v10.1

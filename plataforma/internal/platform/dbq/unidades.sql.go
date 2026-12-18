@@ -7,6 +7,7 @@ package dbq
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -135,10 +136,19 @@ SELECT id, administracion_id, nombre, direccion, cuit, creado_en
   FROM consorcios WHERE id = $1
 `
 
+type ObtenerConsorcioRow struct {
+	ID               uuid.UUID `json:"id"`
+	AdministracionID uuid.UUID `json:"administracion_id"`
+	Nombre           string    `json:"nombre"`
+	Direccion        *string   `json:"direccion"`
+	Cuit             *string   `json:"cuit"`
+	CreadoEn         time.Time `json:"creado_en"`
+}
+
 // Consultas del tenant (dentro de database.EnTenant; RLS filtra por administración).
-func (q *Queries) ObtenerConsorcio(ctx context.Context, id uuid.UUID) (Consorcio, error) {
+func (q *Queries) ObtenerConsorcio(ctx context.Context, id uuid.UUID) (ObtenerConsorcioRow, error) {
 	row := q.db.QueryRow(ctx, obtenerConsorcio, id)
-	var i Consorcio
+	var i ObtenerConsorcioRow
 	err := row.Scan(
 		&i.ID,
 		&i.AdministracionID,
