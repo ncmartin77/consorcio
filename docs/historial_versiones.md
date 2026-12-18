@@ -3,7 +3,7 @@
 **Proyecto:** App Flask + PostgreSQL (Supabase) para administración de consorcios  
 **Repositorio:** github.com/ncmartin77/consorcio  
 **Deploy:** Render.com  
-**Versión actual:** 11.20-0812
+**Versión actual:** 11.29-1218
 
 ---
 
@@ -331,6 +331,17 @@ Hasta la v3.x, el Fondo de Reserva se sumaba junto con los gastos ordinarios en 
 **Cambios:**
 
 - `docs/memoria_claude/`: copia de las notas de memoria de Claude de la PC original (consorcio), con contraseñas, tokens y emails reemplazados por `***`.
+
+---
+
+### v11.29-1218 — Obras: total al borrar tarea y validación de anticipo
+
+**Correcciones en `pg_db.py`:**
+
+- Al borrar una tarea de obra se recalcula `obras.importe_total` desde las tareas contratadas.
+- El plan de cuotas valida el anticipo antes de borrar las cuotas vigentes; un anticipo ≥ total ya no deja la obra sin plan.
+
+Pruebas y defectos abiertos: ver `pruebas_realizadas.md`, sección Obras v11.20–v11.28.
 
 ---
 

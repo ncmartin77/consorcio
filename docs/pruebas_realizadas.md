@@ -49,6 +49,69 @@ en total).
 
 ---
 
+## v11.20–v11.28 — Obras: tareas, cotizaciones y monto contratado (09/12/2026; corrección 18/12/2026, v11.29-1218)
+
+`pruebas/probar_obras_v11_28.py` contra una **base local**: `consorcio_pruebas` en el Postgres del Supabase local de
+Docker (`127.0.0.1:54322`), creada con el esquema (sin datos) del backup del 03/11 más los `ensure_*` de la app;
+consorcio base `28693516` sembrado a mano (admin id 1, 2 UF, gastos oct–dic, liquidación 2026-11 abierta). La prueba
+arma dos consorcios temporales (A y B) y los borra al final.
+
+**Corrida del 18/12/2026, código de la v11.29-1218 (commit de esta corrección):** **61/68 OK**. Los 7 que fallan son
+defectos conocidos, marcados `[BUG]` y sin corregir todavía. Regresión: `probar_seguridad.py` **23 OK, 0 con falla**
+(la nota del 09/12 decía 24; no lo investigué).
+
+Corrigidos en esta versión (y verificados por las filas [8] y [9] de la prueba):
+- Borrar una tarea con cotización contratada no recalculaba `obras.importe_total`. Ahora se recalcula desde las tareas
+  contratadas (`pg_db.py`, `delete_tarea_obra`). Resultado: 150.000 → 100.000 → NULL.
+- `crear_plan_cuotas_obra` borraba las cuotas antes de validar el anticipo. Un anticipo ≥ total dejaba la obra sin plan.
+  Ahora se valida antes de borrar (`pg_db.py`, `crear_plan_cuotas_obra`). Resultado: se rechaza con ValueError y el plan
+  anterior (5 cuotas) queda intacto.
+
+Defectos abiertos (los `[BUG]` de la corrida):
+- Nueva obra y editar obra con "— Sin proveedor —" dan 500 (`save_obra` hace `.strip()` sobre `None`).
+- Contratar una segunda cotización de la misma tarea no desmarca la primera.
+- Quitar la primera deja la tarea sin proveedor y la segunda figura "Contratado".
+- Se puede borrar una cotización contratada por la ruta POST.
+- Una cotización se puede cargar en la obra de otro consorcio por la ruta (queda huérfana).
+
+| Caso | Esperado | Resultado |
+|---|---|---|
+| Obra con 2 tareas, 1 cotización de nivel obra, 2 en T1 y 1 en T2 (cargada primero) | `get_obra` devuelve las 4 | ✅ |
+| Orden de `get_all_presupuestos_obra` | nivel obra primero, después por `tarea_id` y por `id` | ✅ |
+| `tarea_descripcion` / `tarea_id` | `''`, Membrana, Membrana, Pintura | ✅ |
+| Proveedor registrado | nombre tomado de `proveedores` | ✅ |
+| `tareas[i].cotizaciones` y `n_cotizaciones` | T1: 2, T2: 1 | ✅ |
+| Sin contratar | monto `None`, PRESUPUESTANDO en `get_obra` y `get_obras` | ✅ |
+| GET `/obras/<id>` y `/obras` | 200 | ✅ |
+| Sección "Cotizaciones y contratistas" | columnas Tarea/Proveedor/Tipo/Importe/Estado, "—" para nivel obra, sin botón Agregar, nada abre `#modalPresupuesto` | ✅ |
+| Contratar P1 (T1, 100.000) | T1 con Alfa SRL 100.000; obra 100.000, Contratada, igual en `get_obras` y en la página | ✅ |
+| Contratar P3 (T2, 50.000) / quitarla | 150.000 / 100.000 en ambos | ✅ |
+| Quitar todo | monto `None`, se muestra PRESUPUESTANDO en ambos (en la base queda `estado` ADJUDICADA) | ✅ |
+| Obra EN_EJECUCION sin tareas contratadas | conserva EN_EJECUCION en ambos | ✅ |
+| Cotización de nivel obra contratada (dato viejo) | `get_obra` = `get_obras`; no suma al monto | ✅ (ver observación) |
+| Borrar cotización no contratada / de nivel obra | desaparece, `n_cotizaciones` baja | ✅ |
+| Borrar una tarea | sus cotizaciones pasan a nivel obra ("—") | ✅ |
+| Borrar tarea contratada (X 100.000 + Y 50.000) | importe_total 150.000 → 100.000 → NULL, en la base y en `get_obra` | ✅ (corregido) |
+| Anticipo mayor o igual al total | ValueError; el plan anterior (5 cuotas) queda intacto | ✅ (corregido) |
+| Aislamiento: obra de B desde A (`get_obra`, `get_all_presupuestos_obra`, `get_obras`, GET) | `None` / `[]` / no aparece / 302 | ✅ |
+| Fila con `consorcio_id` de B en una obra de A; cotización de A con `tarea_id` de B | no aparece; no muestra ni modifica la tarea de B | ✅ |
+| Contratar o borrar desde A la cotización de B | sin efecto | ✅ |
+| B ve solo lo suyo (página y datos) | ✅ | ✅ |
+| **[BUG]** Nueva obra con "— Sin proveedor aún —" (opción por defecto) | 302 | ❌ **500** (`pg_db.py:3412`) |
+| **[BUG]** Editar obra eligiendo "— Sin proveedor —" | 302 | ❌ **500** (`pg_db.py:3399`) |
+| **[BUG]** Contratar una segunda cotización de la misma tarea | desmarca la primera | ❌ quedan las dos "Contratado" |
+| **[BUG]** Después, quitar la primera | T1 sigue con la segunda (120.000) | ❌ T1 sin proveedor ni importe; la segunda sigue "Contratado" y el monto queda en 0 |
+| **[BUG]** POST eliminar sobre una cotización contratada | rechazado (la UI deshabilita el botón) | ❌ se borra y T1 / obra siguen con 100.000 |
+| **[BUG]** POST add cotización en una obra de otro consorcio | rechazado | ❌ crea una fila huérfana (`consorcio_id` A, `obra_id` de B), invisible para ambos |
+
+Observaciones (no fallan): tras quitar todas las contrataciones `obras.estado` queda ADJUDICADA en la base (solo la
+pantalla lo corrige); una cotización de nivel obra contratada muestra "Contratado" pero la obra sigue
+"Presupuestando / Sin monto"; `get_obras()[i]["presupuestos"]` trae solo las de nivel obra (no se usa en la lista);
+el modal `#modalPresupuesto` quedó en el HTML sin botón que lo abra; la cabecera dice "Monto adjudicado" (v11.23
+renombró a "contratado").
+
+---
+
 ## v10.0-0911 — Lineamientos jurídicos (09/11/2026) — EN CURSO
 
 `pruebas/probar_v10.py` contra la base de prueba (consorcio temporal "Prueba v10", 2 UF al 50 %, expensa $100.000,

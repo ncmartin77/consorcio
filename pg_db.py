@@ -3638,12 +3638,13 @@ def crear_plan_cuotas_obra(obra_id: int, anticipo_monto: float, n_cuotas: int) -
         (obra_id, _cid())) or {}).get("n", 0)
     if ya_dist:
         raise ValueError("Existen cuotas ya distribuidas entre las UF. No se puede rehacer el plan.")
-    _exec("DELETE FROM cuotas_obra WHERE obra_id=%s AND consorcio_id=%s",
-          (obra_id, _cid()))
     total = float(obra["importe_total"])
     anticipo = round(anticipo_monto, 2) if anticipo_monto > 0 else 0.0
+    # Validar antes de borrar: un anticipo inválido no debe dejar la obra sin plan.
     if anticipo >= total and total > 0:
         raise ValueError(f"El anticipo ($ {anticipo:,.2f}) no puede ser mayor o igual al total de la obra ($ {total:,.2f})")
+    _exec("DELETE FROM cuotas_obra WHERE obra_id=%s AND consorcio_id=%s",
+          (obra_id, _cid()))
     resto = round(total - anticipo, 2)
     creadas = 0
     if anticipo > 0:
@@ -3818,7 +3819,15 @@ def save_tarea_obra(data: dict) -> int:
 
 
 def delete_tarea_obra(tarea_id: int):
+    fila = _fetchone("SELECT obra_id FROM tareas_obra WHERE id=%s AND consorcio_id=%s", (tarea_id, _cid()))
     _exec("DELETE FROM tareas_obra WHERE id=%s AND consorcio_id=%s", (tarea_id, _cid()))
+    if fila:
+        # Recalcular el total guardado: la tarea borrada podía tener un importe contratado.
+        _exec("""UPDATE obras SET importe_total = (
+                     SELECT SUM(importe) FROM tareas_obra
+                     WHERE obra_id=%s AND consorcio_id=%s AND importe IS NOT NULL
+                 ) WHERE id=%s AND consorcio_id=%s""",
+              (fila["obra_id"], _cid(), fila["obra_id"], _cid()))
 
 
 def update_tarea_obra_estado(tarea_id: int, estado: str):
