@@ -27,6 +27,13 @@ import (
 const (
 	peruID   = "28693516"
 	brasilID = "edificio_brasil"
+
+	// El GENERAL de Brasil suma 100,001 % en el legado. Por decisión
+	// confirmada se corrige la unidad 1: 7,721 % -> 7,720 %. Es la de
+	// mayor coeficiente, por lo que el ajuste absoluto de 0,001 punto tiene
+	// la menor incidencia relativa. No se modifica el dato de origen.
+	brasilCoeficienteUnidadAjustada = "1"
+	brasilCoeficienteAjuste         = "0.001"
 )
 
 type legadoConsorcio struct {
@@ -294,7 +301,7 @@ func copiarConsorcio(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admin uu
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO tasas_mora (administracion_id,consorcio_id,vigente_desde,tasa_mensual,fundamento) VALUES ($1,$2,$3,$4,'Migración técnica: el fundamento jurídico no existe en el legado')`, admin, cid, desde, fmt.Sprintf("%.6f", tasa/100)); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO tasas_mora (administracion_id,consorcio_id,vigente_desde,tasa_mensual,fundamento) VALUES ($1,$2,$3,$4,'Pendiente de administrador: fundamento jurídico no disponible en el legado')`, admin, cid, desde, fmt.Sprintf("%.6f", tasa/100)); err != nil {
 		return err
 	}
 	if err = copiarGastos(ctx, src, tx, admin, cid, c.id, grupo); err != nil {
@@ -367,6 +374,17 @@ func copiarCoeficientes(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admin
 		if !ok {
 			return fmt.Errorf("coeficiente sin unidad: %s/%s", legacy, numero)
 		}
+		if legacy == brasilID && categoria == "GENERAL" && numero == brasilCoeficienteUnidadAjustada {
+			valor, err := decimal.NewFromString(pct)
+			if err != nil {
+				return fmt.Errorf("coeficiente Brasil unidad %s inválido: %w", numero, err)
+			}
+			ajuste, err := decimal.NewFromString(brasilCoeficienteAjuste)
+			if err != nil {
+				return err
+			}
+			pct = valor.Sub(ajuste).StringFixed(6)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO unidad_coeficientes (administracion_id,consorcio_id,grupo_id,unidad_id,porcentaje,vigente_desde) VALUES ($1,$2,$3,$4,$5,$6)`, admin, cid, g, u, pct, desde); err != nil {
 			return err
 		}
@@ -375,6 +393,9 @@ func copiarCoeficientes(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admin
 }
 
 func copiarGastos(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admin, cid uuid.UUID, legacy string, grupo uuid.UUID) error {
+	// La bonificación de emisión O2 que salda una cuota de fondo pertenece al
+	// libro/caja del legado, fuera del alcance de esta fase. Este cargador sólo
+	// toma gastos; FONDO_RESERVA tampoco se duplica como gasto.
 	rows, err := src.Query(ctx, `SELECT periodo,concepto,importe::text,tipo FROM gastos WHERE consorcio_id=$1 ORDER BY id`, legacy)
 	if err != nil {
 		return err
