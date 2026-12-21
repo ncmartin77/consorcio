@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -103,6 +104,13 @@ func copiarLiquidaciones(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admi
 		if err := rows.Scan(&old, &p, &codigo, &total, &pagado, &monto, &fechaPago); err != nil {
 			return err
 		}
+		montoPagado, err := decimal.NewFromString(strings.TrimSpace(monto))
+		if err != nil {
+			return fmt.Errorf("monto_pagado inválido para liquidación %s: %w", old, err)
+		}
+		if !pagado && !montoPagado.IsZero() {
+			return fmt.Errorf("pago parcial no soportado para liquidación %s: monto_pagado=%s", old, montoPagado)
+		}
 		fecha, err := mes(p)
 		if err != nil {
 			return err
@@ -150,7 +158,7 @@ func copiarLiquidaciones(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admi
 		if creado {
 			n["partidas"]++
 		}
-		if pagado && monto != "0" {
+		if pagado && !montoPagado.IsZero() {
 			pagoFecha := fecha
 			if fechaPago != nil {
 				if x, e := time.Parse("2006-01-02", *fechaPago); e == nil {

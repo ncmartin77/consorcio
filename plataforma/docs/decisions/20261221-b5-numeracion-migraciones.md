@@ -2,29 +2,34 @@
 
 Fecha: 2026-12-21.
 
-## Hecho
+## Estado real comprobado
 
-La rama del libro del fondo ya contiene `00005_libro_fondo.sql`. La rama de
-proveedores, facturas y caja parte de `00004` y también asignó `00005` a
-`00005_proveedores_facturas_caja.sql`, seguido de
-`00006_facturas_estado.sql`.
+En la base compartida, Goose tiene aplicadas las versiones `00005` y `00006`:
+corresponden respectivamente a `00005_proveedores_facturas_caja.sql` y
+`00006_facturas_estado.sql` de la rama de caja/facturas. Allí ya existen las
+tablas y columnas de esas migraciones.
 
-`00005_libro_fondo.sql` ya fue registrado como aplicado en la base compartida;
-por eso B5 no lo renombra, lo reescribe ni intenta corregir esa base.
+Las columnas `consorcios.fondo_saldo_inicial` y
+`consorcios.fondo_saldo_inicial_fecha` también existen en esa base, pero fueron
+agregadas manualmente: no hay una versión de Goose del libro del fondo aplicada.
 
-## Decisión de integración
+## Decisión de Norberto — opción 1
 
-Se preserva `00005_libro_fondo.sql` con su contenido e identidad actuales. Al
-integrar la otra rama, el cambio mínimo es renumerar **en esa rama, antes de
-aplicarla**:
+Se conservan `00005` y `00006` para caja/facturas. El libro del fondo se mueve,
+mediante `git mv`, a `00007_libro_fondo.sql`.
 
-| Archivo actual | Archivo de integración |
-| --- | --- |
-| `00005_proveedores_facturas_caja.sql` | `00006_proveedores_facturas_caja.sql` |
-| `00006_facturas_estado.sql` | `00007_facturas_estado.sql` |
+La migración 7 es idempotente: agrega ambas columnas con `IF NOT EXISTS` y crea
+el constraint de fecha sólo cuando su nombre aún no existe. Por eso puede correr
+tanto en una instalación nueva, después de las migraciones 5 y 6, como en la
+base que ya tiene las columnas del fondo agregadas manualmente.
 
-No se edita ni se renombra una migración que haya quedado aplicada en la base
-compartida. La inconsistencia histórica de dicha base (Goose registra la 5 y
-faltan columnas `fondo_*`) se mantiene fuera de esta carga: requiere una
-migración correctiva nueva y una ventana de operación separada, no una
-renumeración retrospectiva.
+No se modifica la base compartida ni se introducen en esta rama los archivos 5
+y 6 de la rama caja/facturas. Al integrar ambas ramas, el orden completo queda
+`00001` a `00007`, con la migración del libro como la última.
+
+## Alcance operativo
+
+Esta decisión corrige la documentación anterior, que afirmaba erróneamente que
+el libro del fondo ya estaba registrado como versión 5. No requiere ni autoriza
+una corrección retrospectiva de la base compartida: la idempotencia de la
+migración 7 cubre su estado actual.

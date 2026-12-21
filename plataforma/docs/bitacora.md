@@ -15,7 +15,7 @@ Documentos relacionados:
 ### Carril B: libro del fondo de reserva
 
 **Qué se hizo**
-- Migración `00005_libro_fondo.sql`: saldo inicial y fecha de corte por consorcio, sin
+- Migración `00007_libro_fondo.sql`: saldo inicial y fecha de corte por consorcio, sin
   cambios a las políticas RLS existentes.
 - Endpoint de consulta del libro y cálculo puro, con saldo acumulado y filtros de fecha.
   Los aportes provienen de aplicaciones vigentes a partidas de fondo (pagos y créditos);

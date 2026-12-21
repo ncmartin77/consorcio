@@ -65,8 +65,8 @@ func nullText(s string) any {
 func periodo(s string) (time.Time, error) { return time.Parse("2006-01", strings.TrimSpace(s)) }
 
 func esNoCero(s string) (bool, error) {
-	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return err == nil && v != 0, err
+	v, err := decimal.NewFromString(strings.TrimSpace(s))
+	return !v.IsZero(), err
 }
 
 func primeraFecha(ctx context.Context, src *pgxpool.Pool, cid string) (time.Time, error) {
@@ -459,6 +459,13 @@ func copiarLiquidaciones(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admi
 		if err := rows.Scan(&id, &p, &num, &total, &pagado, &monto, &fechaPago); err != nil {
 			return err
 		}
+		montoPagado, err := decimal.NewFromString(strings.TrimSpace(monto))
+		if err != nil {
+			return fmt.Errorf("monto_pagado inválido para liquidación %s: %w", id, err)
+		}
+		if !pagado && !montoPagado.IsZero() {
+			return fmt.Errorf("pago parcial no soportado para liquidación %s: monto_pagado=%s", id, montoPagado)
+		}
 		uid, ok := unidadIDs[num]
 		if !ok {
 			return fmt.Errorf("liquidación sin unidad: %s/%s", legacy, num)
@@ -471,7 +478,7 @@ func copiarLiquidaciones(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admi
 		if err = tx.QueryRow(ctx, `INSERT INTO partidas (administracion_id,consorcio_id,unidad_id,liquidacion_id,periodo,tipo,concepto,detalle,importe,vencimiento) VALUES ($1,$2,$3,$4,$5,'capital','expensas','Liquidación migrada del legado',$6,$5) RETURNING id`, admin, cid, uid, liqs[p], fecha, total).Scan(&partida); err != nil {
 			return err
 		}
-		if pagado && monto != "0" {
+		if pagado && !montoPagado.IsZero() {
 			pagoFecha := fecha
 			if fechaPago != nil {
 				if x, e := time.Parse("2006-01-02", *fechaPago); e == nil {
