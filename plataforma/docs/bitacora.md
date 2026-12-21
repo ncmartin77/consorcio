@@ -10,6 +10,29 @@ Documentos relacionados:
 
 ---
 
+## 21/12/2026
+
+### Fase 5 — intento autorizado de migración 00007 y carga B5
+
+**Alcance:** sólo la migración `00007_libro_fondo.sql` sobre
+`consorcios-plataforma-db-1` (puerto 55433) y, si aquélla resultaba correcta,
+una única corrida del cargador aditivo para `28693516` / Perú 376. Brasil y las
+migraciones de caja/facturas `00005`/`00006` quedaron fuera de alcance.
+
+| Paso | Evidencia literal / resultado | Estado |
+|---|---|---|
+| Respaldo | `b140a5f04115fb95f7788df2f2dea6e550eab48066a80ead4b8c79464262056d  /home/20258944020/openclaw-wt/backups/consorcios-pre-fase5-20261221.sql` | CUMPLE |
+| D — herramienta | `go version go1.24.13 linux/amd64`; `goose version: v3.24.1` (instalado fijado en `github.com/pressly/goose/v3/cmd/goose@v3.24.1`, fuera del módulo) | CUMPLE |
+| E — fotografía previa | Goose: `0:true,1:true,2:true,3:true,4:true,5:true,6:true`; hash Brasil: `0ea537dc50592dc1b9221b458ceb3479`; Perú: 3 liquidaciones, 75 partidas, fondo `0.00:2026-09-01` | CUMPLE |
+| F — aplicar sólo 00007 | `2026/12/21 16:39:03 goose run: failed to connect to \`user=consorcios_owner database=consorcios\`: 172.17.0.1:55433 (host.docker.internal): dial error: dial tcp 172.17.0.1:55433: connect: connection refused` | NO CUMPLE |
+| G — cargador Perú y segunda corrida | No ejecutado: el paso F falló y la autorización prohíbe reintentar o continuar la carga. | NO EJECUTADO |
+| H — verificación posterior | No ejecutado: no hubo migración ni carga que verificar. | NO EJECUTADO |
+
+No se modificó `go.mod`. El fallo ocurrió al conectar Goose antes de iniciar una
+transacción en PostgreSQL; por la regla del intento único no se reintentó.
+
+---
+
 ## 18/12/2026
 
 ### Carril B: libro del fondo de reserva
