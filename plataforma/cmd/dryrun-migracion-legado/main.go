@@ -1,6 +1,5 @@
-// dryrun-migracion-legado carga en un destino descartable los dos consorcios
-// del legado que forman parte de B5. No conoce ni debe recibir la URL de la
-// base compartida de plataforma.
+// dryrun-migracion-legado carga Peru 376 en un destino descartable. No conoce
+// ni debe recibir la URL de la base compartida de plataforma.
 //
 // Requiere SOURCE_DATABASE_URL y DATABASE_URL_OWNER. La conexión de destino
 // debe apuntar a una base efímera ya migrada por cmd/migrate.
@@ -25,15 +24,7 @@ import (
 )
 
 const (
-	peruID   = "28693516"
-	brasilID = "edificio_brasil"
-
-	// El GENERAL de Brasil suma 100,001 % en el legado. Por decisión
-	// confirmada se corrige la unidad 1: 7,721 % -> 7,720 %. Es la de
-	// mayor coeficiente, por lo que el ajuste absoluto de 0,001 punto tiene
-	// la menor incidencia relativa. No se modifica el dato de origen.
-	brasilCoeficienteUnidadAjustada = "1"
-	brasilCoeficienteAjuste         = "0.001"
+	peruID = "28693516"
 )
 
 type legadoConsorcio struct {
@@ -119,7 +110,7 @@ func main() {
 
 	var adminID uuid.UUID
 	err = tx.QueryRow(ctx, `INSERT INTO administraciones (nombre) VALUES ($1) RETURNING id`,
-		"Dry-run B5 — migración legado 2026-12-18").Scan(&adminID)
+		"Administracion (migrada de legado)").Scan(&adminID)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -127,8 +118,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Sólo se migran los usuarios que tienen permiso explícito sobre uno de los
-	// dos consorcios. No hay hashes de contraseña legados: quedan en NULL.
+	// Sólo se migran los usuarios con permiso explícito sobre Peru. No hay
+	// hashes de contraseña legados: quedan en NULL.
 	if err = copiarUsuarios(ctx, src, tx, adminID); err != nil {
 		log.Fatal(err)
 	}
@@ -182,7 +173,7 @@ func copiarUsuarios(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admin uui
 	rows, err := src.Query(ctx, `
 SELECT DISTINCT u.email, u.nombre, u.activo, u.es_admin
   FROM usuarios u JOIN permisos_consorcio p ON p.usuario_id=u.id
- WHERE p.consorcio_id IN ($1,$2) ORDER BY u.email`, peruID, brasilID)
+ WHERE p.consorcio_id = $1 ORDER BY u.email`, peruID)
 	if err != nil {
 		return err
 	}
@@ -216,7 +207,7 @@ SELECT c.id, c.nombre,
        coalesce(max(cf.valor) FILTER (WHERE cf.clave='fondo_reserva_mensual'),'0'),
        coalesce(max(cf.valor) FILTER (WHERE cf.clave='tasa_mora'),'0')
   FROM consorcios c LEFT JOIN config cf ON cf.consorcio_id=c.id
- WHERE c.id IN ($1,$2) GROUP BY c.id,c.nombre,c.descripcion ORDER BY c.id`, peruID, brasilID)
+ WHERE c.id = $1 GROUP BY c.id,c.nombre,c.descripcion`, peruID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,17 +364,6 @@ func copiarCoeficientes(ctx context.Context, src *pgxpool.Pool, tx pgx.Tx, admin
 		u, ok := unidadIDs[numero]
 		if !ok {
 			return fmt.Errorf("coeficiente sin unidad: %s/%s", legacy, numero)
-		}
-		if legacy == brasilID && categoria == "GENERAL" && numero == brasilCoeficienteUnidadAjustada {
-			valor, err := decimal.NewFromString(pct)
-			if err != nil {
-				return fmt.Errorf("coeficiente Brasil unidad %s inválido: %w", numero, err)
-			}
-			ajuste, err := decimal.NewFromString(brasilCoeficienteAjuste)
-			if err != nil {
-				return err
-			}
-			pct = valor.Sub(ajuste).StringFixed(6)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO unidad_coeficientes (administracion_id,consorcio_id,grupo_id,unidad_id,porcentaje,vigente_desde) VALUES ($1,$2,$3,$4,$5,$6)`, admin, cid, g, u, pct, desde); err != nil {
 			return err
