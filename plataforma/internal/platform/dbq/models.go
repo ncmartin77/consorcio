@@ -57,12 +57,14 @@ type CargoParticular struct {
 }
 
 type Consorcio struct {
-	ID               uuid.UUID `json:"id"`
-	AdministracionID uuid.UUID `json:"administracion_id"`
-	Nombre           string    `json:"nombre"`
-	Direccion        *string   `json:"direccion"`
-	Cuit             *string   `json:"cuit"`
-	CreadoEn         time.Time `json:"creado_en"`
+	ID                     uuid.UUID       `json:"id"`
+	AdministracionID       uuid.UUID       `json:"administracion_id"`
+	Nombre                 string          `json:"nombre"`
+	Direccion              *string         `json:"direccion"`
+	Cuit                   *string         `json:"cuit"`
+	CreadoEn               time.Time       `json:"creado_en"`
+	FondoSaldoInicial      decimal.Decimal `json:"fondo_saldo_inicial"`
+	FondoSaldoInicialFecha *fecha.Fecha    `json:"fondo_saldo_inicial_fecha"`
 }
 
 type Gasto struct {

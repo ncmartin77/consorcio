@@ -7,6 +7,9 @@ package dbq
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 const crearConsorcio = `-- name: CrearConsorcio :one
@@ -21,9 +24,18 @@ type CrearConsorcioParams struct {
 	Cuit      *string `json:"cuit"`
 }
 
-func (q *Queries) CrearConsorcio(ctx context.Context, arg CrearConsorcioParams) (Consorcio, error) {
+type CrearConsorcioRow struct {
+	ID               uuid.UUID `json:"id"`
+	AdministracionID uuid.UUID `json:"administracion_id"`
+	Nombre           string    `json:"nombre"`
+	Direccion        *string   `json:"direccion"`
+	Cuit             *string   `json:"cuit"`
+	CreadoEn         time.Time `json:"creado_en"`
+}
+
+func (q *Queries) CrearConsorcio(ctx context.Context, arg CrearConsorcioParams) (CrearConsorcioRow, error) {
 	row := q.db.QueryRow(ctx, crearConsorcio, arg.Nombre, arg.Direccion, arg.Cuit)
-	var i Consorcio
+	var i CrearConsorcioRow
 	err := row.Scan(
 		&i.ID,
 		&i.AdministracionID,
@@ -42,16 +54,25 @@ SELECT id, administracion_id, nombre, direccion, cuit, creado_en
  ORDER BY nombre
 `
 
+type ListarConsorciosRow struct {
+	ID               uuid.UUID `json:"id"`
+	AdministracionID uuid.UUID `json:"administracion_id"`
+	Nombre           string    `json:"nombre"`
+	Direccion        *string   `json:"direccion"`
+	Cuit             *string   `json:"cuit"`
+	CreadoEn         time.Time `json:"creado_en"`
+}
+
 // Consultas del tenant: se ejecutan dentro de database.EnTenant; RLS filtra por administración.
-func (q *Queries) ListarConsorcios(ctx context.Context) ([]Consorcio, error) {
+func (q *Queries) ListarConsorcios(ctx context.Context) ([]ListarConsorciosRow, error) {
 	rows, err := q.db.Query(ctx, listarConsorcios)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Consorcio
+	var items []ListarConsorciosRow
 	for rows.Next() {
-		var i Consorcio
+		var i ListarConsorciosRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AdministracionID,

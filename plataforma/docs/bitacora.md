@@ -10,6 +10,64 @@ Documentos relacionados:
 
 ---
 
+## 21/12/2026
+
+### Fase 5 — intento autorizado de migración 00007 y carga B5
+
+**Alcance:** sólo la migración `00007_libro_fondo.sql` sobre
+`consorcios-plataforma-db-1` (puerto 55433) y, si aquélla resultaba correcta,
+una única corrida del cargador aditivo para `28693516` / Perú 376. Brasil y las
+migraciones de caja/facturas `00005`/`00006` quedaron fuera de alcance.
+
+| Paso | Evidencia literal / resultado | Estado |
+|---|---|---|
+| Respaldo | `b140a5f04115fb95f7788df2f2dea6e550eab48066a80ead4b8c79464262056d  /home/20258944020/openclaw-wt/backups/consorcios-pre-fase5-20261221.sql` | CUMPLE |
+| D — herramienta | `go version go1.24.13 linux/amd64`; `goose version: v3.24.1` (instalado fijado en `github.com/pressly/goose/v3/cmd/goose@v3.24.1`, fuera del módulo) | CUMPLE |
+| E — fotografía previa | Goose: `0:true,1:true,2:true,3:true,4:true,5:true,6:true`; hash Brasil: `0ea537dc50592dc1b9221b458ceb3479`; Perú: 3 liquidaciones, 75 partidas, fondo `0.00:2026-09-01` | CUMPLE |
+| F — aplicar sólo 00007 | `2026/12/21 16:39:03 goose run: failed to connect to \`user=consorcios_owner database=consorcios\`: 172.17.0.1:55433 (host.docker.internal): dial error: dial tcp 172.17.0.1:55433: connect: connection refused` | NO CUMPLE |
+| G — cargador Perú y segunda corrida | No ejecutado: el paso F falló y la autorización prohíbe reintentar o continuar la carga. | NO EJECUTADO |
+| H — verificación posterior | No ejecutado: no hubo migración ni carga que verificar. | NO EJECUTADO |
+
+No se modificó `go.mod`. El fallo ocurrió al conectar Goose antes de iniciar una
+transacción en PostgreSQL; por la regla del intento único no se reintentó.
+
+---
+
+## 18/12/2026
+
+### Carril B: libro del fondo de reserva
+
+**Qué se hizo**
+- Migración `00007_libro_fondo.sql`: saldo inicial y fecha de corte por consorcio, sin
+  cambios a las políticas RLS existentes.
+- Endpoint de consulta del libro y cálculo puro, con saldo acumulado y filtros de fecha.
+  Los aportes provienen de aplicaciones vigentes a partidas de fondo (pagos y créditos);
+  los egresos, de gastos financiados con el fondo. Las anulaciones no cuentan.
+- Pruebas unitarias del cálculo y una prueba HTTP con aportes, crédito, gastos, corte,
+  anulaciones y aislamiento entre administraciones.
+
+**Decisiones**
+- «Otros ingresos» queda fuera hasta que exista una fuente de datos; no se inventó una
+  tabla de movimientos.
+
+### Carga aditiva B5 en la base compartida
+
+- Antes de escribir se generó y verificó el respaldo completo externo
+  `../backups/consorcios-pre-b5-20261218.sql` (285220 bytes).
+- Goose tenía registrada la versión 5, pero faltaban las columnas del libro de
+  fondo. Se aplicó únicamente su DDL equivalente e idempotente: las columnas
+  `fondo_saldo_inicial`, `fondo_saldo_inicial_fecha` y su constraint de fecha.
+- Se preservó la carga previa y, en una transacción, se agregaron sólo los
+  movimientos B5 ausentes: 5 liquidaciones, 5 cálculos, 108 partidas, 6 pagos
+  y 6 aplicaciones. No se insertaron ni modificaron maestros existentes.
+- Conteos finales: 2 consorcios, 42 unidades, 47 personas, 68 vínculos, 42
+  coeficientes, 29 gastos, 5 liquidaciones, 121 partidas, 6 pagos y 6
+  aplicaciones. Los coeficientes `GENERAL` de Edificio Brasil suman 100.000000.
+- Perú 376 quedó con saldo inicial de fondo `0.00` al `2026-09-01`; el libro no
+  tiene movimientos en esta fase. O2 siguió fuera de la carga.
+
+---
+
 ## 12/11/2026
 
 ### Carril B: etapa 3 en la base (liquidaciones y cuenta corriente)
